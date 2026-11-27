@@ -1,0 +1,59 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('dotenv', () => ({ default: { config: vi.fn() } }));
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.stubEnv('NODE_ENV', 'test');
+  vi.stubEnv('PORT', '3000');
+  vi.stubEnv('DB_HOST', 'localhost');
+  vi.stubEnv('DB_PORT', '5432');
+  vi.stubEnv('DB_NAME', 'payflow_manga_test');
+  vi.stubEnv('DB_USER', 'test');
+  vi.stubEnv('DB_PASSWORD', 'test');
+  vi.stubEnv('FRONTEND_ORIGIN', 'http://localhost:5173');
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe('configuration', () => {
+  it('accepts valid settings and preserves the database password', async () => {
+    vi.stubEnv('DB_PASSWORD', ' password ');
+    const { config } = await import('./config.js');
+    expect(config.database.password).toBe(' password ');
+    expect(config.database.port).toBe(5432);
+  });
+
+  it.each(['', '0', '65536', '5e3', ' 5432', '-1'])(
+    'rejects invalid database port %j',
+    async (value) => {
+      vi.stubEnv('DB_PORT', value);
+      await expect(import('./config.js')).rejects.toThrow('DB_PORT');
+    },
+  );
+
+  it.each(['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'FRONTEND_ORIGIN'])(
+    'rejects a missing %s',
+    async (name) => {
+      vi.stubEnv(name, '');
+      await expect(import('./config.js')).rejects.toThrow(name);
+    },
+  );
+
+  it.each(['*', 'http://localhost:5173/path', 'file:///tmp/test'])(
+    'rejects invalid frontend origin %s',
+    async (value) => {
+      vi.stubEnv('FRONTEND_ORIGIN', value);
+      await expect(import('./config.js')).rejects.toThrow('FRONTEND_ORIGIN');
+    },
+  );
+
+  it('rejects invalid server port and environment', async () => {
+    vi.stubEnv('PORT', '0');
+    await expect(import('./config.js')).rejects.toThrow('PORT');
+    vi.resetModules();
+    vi.stubEnv('PORT', '3000');
+    vi.stubEnv('NODE_ENV', 'staging');
+    await expect(import('./config.js')).rejects.toThrow('NODE_ENV');
+  });
+});
