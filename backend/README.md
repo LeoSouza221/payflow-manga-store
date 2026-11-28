@@ -1,6 +1,6 @@
 # PayFlow Manga Store — Backend
 
-Backend demonstrativo de uma loja de mangás. Fundação, autenticação, catálogo e pedidos estão implementados; pagamentos ainda não foram implementados.
+Backend demonstrativo de uma loja de mangás. Fundação, autenticação, catálogo, pedidos e criação de pagamentos **simulados** estão implementados. Não há cobrança real.
 
 ## Stack e requisitos
 
@@ -27,7 +27,7 @@ npm run dev
 
 O servidor valida a configuração e a conexão com PostgreSQL antes de aceitar requisições. Consulte `GET http://localhost:3000/health` para verificar o processo HTTP; esse endpoint não verifica continuamente a disponibilidade do banco.
 
-Para executar o código compilado: `npm run build` e `npm start`. `npm run db:migrate` deve ser executado separadamente antes de iniciar e após receber novas migrations. As migrations ficam em `src/database/migrations/`; o executor registra nomes em `schema_migrations`, usa lock do PostgreSQL e executa cada arquivo em transação. A primeira cria usuários e sessões; a segunda cria pedidos e itens. Execute o comando a partir desta pasta com os arquivos de migration disponíveis.
+Para executar o código compilado: `npm run build` e `npm start`. `npm run db:migrate` deve ser executado separadamente antes de iniciar e após receber novas migrations. As migrations ficam em `src/database/migrations/`; o executor registra nomes em `schema_migrations`, usa lock do PostgreSQL e executa cada arquivo em transação. Elas criam usuários, sessões, pedidos, itens e tentativas de pagamento simuladas. Execute o comando a partir desta pasta com os arquivos de migration disponíveis.
 
 ## Configuração
 
@@ -41,6 +41,7 @@ Para executar o código compilado: `npm run build` e `npm start`. `npm run db:mi
 | `JWT_ACCESS_TOKEN_TTL`                                    | Validade do access token: `1m` a `60m`; padrão `15m`        |
 | `REFRESH_TOKEN_TTL_DAYS`                                  | Validade da sessão: 1 a 90 dias; padrão 7                   |
 | `MANGADEX_API_BASE_URL`                                   | Origem HTTPS da API; padrão `https://api.mangadex.org`      |
+| `JUNTOS_SE_FAZ_API_KEY`                                   | Token de staging opcional; necessário para criar simulação  |
 
 O Compose usa `DB_NAME`, `DB_USER`, `DB_PASSWORD` e `DB_PORT` do `.env`. Alterar credenciais depois da criação do volume não altera automaticamente o usuário ou banco já existentes.
 
@@ -63,7 +64,7 @@ NODE_ENV=test DB_INTEGRATION_TEST=1 npm test
 docker compose --env-file .env.test -p payflow-manga-test stop
 ```
 
-O projeto Compose separado usa outro volume e a porta 15435; não use os dados de produção ou desenvolvimento para testes. A variável `NODE_ENV=test` deve ser definida no comando, pois determina qual arquivo a aplicação carrega. O teste de migrations cria e remove um schema próprio; os testes de autenticação e pedidos aplicam as migrations no banco de teste e removem os registros criados. Os demais testes não precisam de conexão PostgreSQL.
+O projeto Compose separado usa outro volume e a porta 15435; não use os dados de produção ou desenvolvimento para testes. A variável `NODE_ENV=test` deve ser definida no comando, pois determina qual arquivo a aplicação carrega. O teste de migrations cria e remove um schema próprio; os testes de autenticação, pedidos e pagamentos aplicam as migrations no banco de teste e removem os registros criados. As chamadas externas nos testes são simuladas.
 
 ## Autenticação
 
@@ -124,16 +125,31 @@ Todas as rotas de pedido exigem `Authorization: Bearer <accessToken>` de uma ses
 
 O corpo deve conter apenas `items`; cada item aceita apenas `mangaId` e `quantity`, um inteiro positivo. IDs repetidos são normalizados e suas quantidades somadas. Não há limite comercial de quantidade ou número de itens, mas o corpo HTTP é limitado a 16 KiB e quantidades e valores devem caber nos inteiros seguros do JavaScript. Preços e totais enviados pelo cliente são rejeitados.
 
-Na criação, o backend consulta os mangás em lotes de até 100 IDs na MangaDex, valida sua disponibilidade, obtém os preços definidos no servidor e calcula os subtotais e o total em centavos. Caso qualquer item falhe, nada é salvo. Depois disso, uma única transação PostgreSQL grava o pedido e todos os itens; se alguma gravação falhar, ela é desfeita. O pedido começa em `pending_payment`, com moeda `BRL`: não existe cobrança nem pagamento nessa etapa.
+Na criação, o backend consulta os mangás em lotes de até 100 IDs na MangaDex, valida sua disponibilidade, obtém os preços definidos no servidor e calcula os subtotais e o total em centavos. Caso qualquer item falhe, nada é salvo. Depois disso, uma única transação PostgreSQL grava o pedido e todos os itens; se alguma gravação falhar, ela é desfeita. O pedido começa em `pending_payment`, com moeda `BRL`; sua criação não inicia pagamento.
 
 Um **snapshot** é uma cópia dos dados relevantes no momento da criação: ID MangaDex, título, URL específica da capa, preço unitário, quantidade e subtotal. O histórico é lido dessa cópia no PostgreSQL, sem consultar novamente a API ou recalcular o preço. Por exemplo, duas unidades a 2990 centavos ficam registradas com subtotal 5980 mesmo que o preço demonstrativo mude depois. A URL da capa aponta para o arquivo específico obtido na criação; a imagem continua na MangaDex e pode deixar de funcionar se o provedor removê-la. A imagem não é armazenada no banco.
 
-Erros de corpo ou valor inválido retornam `400`, sessão inválida `401`, pedido ou mangá inexistente `404`, corpo maior que 16 KiB `413`, tipo de conteúdo inadequado `415`, resposta externa inválida `502`, indisponibilidade ou limite externo `503` e timeout `504`. `POST` não é idempotente: repetir uma requisição bem-sucedida cria outro pedido.
+Erros de corpo ou valor inválido retornam `400`, sessão inválida `401`, pedido ou mangá inexistente `404`, corpo maior que 16 KiB `413`, tipo de conteúdo inadequado `415`, resposta externa inválida `502`, indisponibilidade ou limite externo `503` e timeout `504`. `POST /api/orders` não é idempotente: repetir uma requisição bem-sucedida cria outro pedido.
 
-## Próximas integrações
+## Pagamento simulado: Juntos Se Faz
 
-Juntos Se Faz ainda não foi implementado nem validado; configuração de sandbox, webhook e contratos serão documentados na etapa correspondente. Não há deploy documentado nesta etapa.
+A [documentação oficial](https://www.juntosefaz.com.br/gateway/docs) descreve um **staging sem persistência**: a criação retorna uma resposta fictícia e `GET /payments/:id` não consulta o pagamento criado. Mesmo o recurso `/webhooks` da documentação é simulado e não grava dados; não foi encontrado contrato de entrega nem validação de assinatura. Por isso, não implementamos webhook ou confirmação automática e não alteramos o pedido para `paid`. O Pix retornado é demonstrativo e **não pode ser pago**. Este código não é adequado para transações reais.
+
+Para experimentar, crie e ative uma conta de staging no site do provedor. Configure o token obtido **apenas localmente** no `.env`, em `JUNTOS_SE_FAZ_API_KEY`, sem enviá-lo por chat ou commitá-lo. Se não houver token, a criação retorna `503`; a aplicação continua disponível para as demais rotas. A criação pelo gateway fica desativada em `NODE_ENV=production`. Após atualizar o projeto, execute `npm run db:migrate` e reinicie o servidor.
+
+As rotas exigem access token e pertencimento do pedido:
+
+- `POST /api/orders/:id/payment`: envia `Content-Type: application/json` e corpo `{}`. O valor vem exclusivamente do pedido salvo, não do cliente. Retorna `200` com `{"payment":{...}}`.
+- `GET /api/orders/:id/payment`: consulta apenas o registro **local** da tentativa e retorna `{"payment":{...}}`. Não consulta o status no provedor.
+
+O adapter chama `POST https://www.juntosefaz.com.br/gateway/api/v1/payments` com `Authorization: Bearer`, `amount` em reais, `currency: "BRL"`, `reference` com o ID do pedido e `method: "pix"`. O servidor guarda valores em centavos e verifica se o número JSON aceito pelo gateway representa exatamente esses centavos. A resposta precisa confirmar ID, referência, valor, moeda, método, `status: "pending"`, `environment: "staging"`, `simulated: true` e código Pix fictício; o adapter não aceita respostas inconsistentes. Há timeout de 8 segundos, limite de 32 KiB para a resposta e nenhuma tentativa automática.
+
+No registro local, `state: "created"` significa somente que a criação **simulada** retornou dados válidos; `providerStatus: "pending"` é o status dessa resposta, não a confirmação de pagamento. Uma repetição após sucesso retorna o mesmo registro, sem chamar o gateway novamente. Durante a chamada, o estado é `creating`; em caso de falha incerta, é `unknown`. Ambos bloqueiam novas tentativas com `409`, inclusive após uma interrupção do processo, pois o staging não permite reconciliar com confiança. Uma falha deve ser analisada antes de qualquer intervenção manual. O POST tem rate limit local por IP, assim como a autenticação.
+
+Erros de entrada retornam `400`, sessão inválida `401`, pedido ou tentativa de outro usuário/inexistente `404`, conflito de tentativa `409`, corpo excedido `413`, tipo de conteúdo inválido `415`, resposta externa inválida `502`, gateway indisponível ou não configurado `503` e timeout `504`.
+
+Não foi feito teste autenticado no staging real sem uma credencial configurada. Os testes automatizados usam respostas simuladas e não demonstram uma cobrança ou confirmação real. Não há deploy documentado nesta etapa.
 
 ## Uso de IA
 
-As etapas de fundação, autenticação, catálogo e pedidos tiveram auxílio do GitHub Copilot via Copilot SDK no VS Code para estrutura, código, testes e documentação, usando o backend Food Project local como referência. A revisão humana pelo responsável pelo projeto ainda está pendente.
+As etapas de fundação, autenticação, catálogo, pedidos e integração simulada tiveram auxílio do GitHub Copilot via Copilot SDK no VS Code para estrutura, código, testes e documentação, usando o backend Food Project local como referência. A revisão humana pelo responsável pelo projeto ainda está pendente.

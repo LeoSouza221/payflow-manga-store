@@ -73,6 +73,7 @@ export const config = {
   accessTtl,
   refreshTtlDays: Number(refreshDays),
   mangaDexBaseUrl: mangaDexBaseUrl(),
+  juntosSeFazApiKey: process.env.JUNTOS_SE_FAZ_API_KEY?.trim() || null,
   database: {
     host: required('DB_HOST'),
     port: port('DB_PORT', process.env.DB_PORT ?? ''),
