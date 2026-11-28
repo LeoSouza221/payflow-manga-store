@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { InvalidCredentialsError } from '../errors/auth.errors.js';
-import { findOrders, saveOrder } from './order.repository.js';
+import { findOrders, hasCoverSnapshot, saveOrder } from './order.repository.js';
 
 const { query, release, poolQuery } = vi.hoisted(() => ({
   query: vi.fn(),
@@ -116,5 +116,15 @@ describe('order repository', () => {
     poolQuery.mockResolvedValueOnce({ rows: [] });
     await expect(findOrders('user')).resolves.toEqual([]);
     expect(poolQuery).toHaveBeenCalledOnce();
+  });
+
+  it('looks up an exact recorded snapshot using parameterized values', async () => {
+    poolQuery.mockResolvedValueOnce({ rows: [{}] }).mockResolvedValueOnce({ rows: [] });
+    await expect(hasCoverSnapshot('manga', '/cover.png')).resolves.toBe(true);
+    expect(poolQuery).toHaveBeenCalledWith(expect.stringContaining('mangadex_id = $1'), [
+      'manga',
+      '/cover.png',
+    ]);
+    await expect(hasCoverSnapshot('manga', '/other.png')).resolves.toBe(false);
   });
 });

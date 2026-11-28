@@ -92,7 +92,7 @@ As rotas são públicas e aceitam somente GET:
 - `/api/mangas`: lista com `title` opcional (texto não vazio, até 100 caracteres), `status` opcional (`ongoing`, `completed`, `hiatus` ou `cancelled`), `limit` de 1 a 100 (padrão 10) e `offset` a partir de 0 (padrão 0). A soma de `offset + limit` não pode ultrapassar 10000. Parâmetros desconhecidos ou repetidos são rejeitados.
 - `/api/mangas/:id`: detalhes de um mangá pelo UUID MangaDex.
 - `/api/mangas/:id/cover`: imagem da capa, quando disponível.
-- `/api/mangas/:id/covers/:filename`: versão específica da capa usada nos snapshots dos pedidos.
+- `/api/mangas/:id/covers/:filename`: versão específica da capa, desde que registrada em um snapshot de pedido.
 
 Exemplo com o servidor iniciado:
 
@@ -127,7 +127,7 @@ O corpo deve conter apenas `items`; cada item aceita apenas `mangaId` e `quantit
 
 Na criação, o backend consulta os mangás em lotes de até 100 IDs na MangaDex, valida sua disponibilidade, obtém os preços definidos no servidor e calcula os subtotais e o total em centavos. Caso qualquer item falhe, nada é salvo. Depois disso, uma única transação PostgreSQL grava o pedido e todos os itens; se alguma gravação falhar, ela é desfeita. O pedido começa em `pending_payment`, com moeda `BRL`; sua criação não inicia pagamento.
 
-Um **snapshot** é uma cópia dos dados relevantes no momento da criação: ID MangaDex, título, URL específica da capa, preço unitário, quantidade e subtotal. O histórico é lido dessa cópia no PostgreSQL, sem consultar novamente a API ou recalcular o preço. Por exemplo, duas unidades a 2990 centavos ficam registradas com subtotal 5980 mesmo que o preço demonstrativo mude depois. A URL da capa aponta para o arquivo específico obtido na criação; a imagem continua na MangaDex e pode deixar de funcionar se o provedor removê-la. A imagem não é armazenada no banco.
+Um **snapshot** é uma cópia dos dados relevantes no momento da criação: ID MangaDex, título, URL específica da capa, preço unitário, quantidade e subtotal. O histórico é lido dessa cópia no PostgreSQL, sem consultar novamente a API ou recalcular o preço. Por exemplo, duas unidades a 2990 centavos ficam registradas com subtotal 5980 mesmo que o preço demonstrativo mude depois. A URL da capa aponta para o arquivo específico obtido na criação e só é servida enquanto houver um snapshot correspondente; isso impede usar a rota para contornar o filtro de conteúdo do catálogo. O filtro verifica a classificação na criação do pedido, não reclassificações posteriores. A imagem continua na MangaDex e pode deixar de funcionar se o provedor removê-la. A imagem não é armazenada no banco.
 
 Erros de corpo ou valor inválido retornam `400`, sessão inválida `401`, pedido ou mangá inexistente `404`, corpo maior que 16 KiB `413`, tipo de conteúdo inadequado `415`, resposta externa inválida `502`, indisponibilidade ou limite externo `503` e timeout `504`. `POST /api/orders` não é idempotente: repetir uma requisição bem-sucedida cria outro pedido.
 
@@ -150,6 +150,12 @@ Erros de entrada retornam `400`, sessão inválida `401`, pedido ou tentativa de
 
 Não foi feito teste autenticado no staging real sem uma credencial configurada. Os testes automatizados usam respostas simuladas e não demonstram uma cobrança ou confirmação real. Não há deploy documentado nesta etapa.
 
+## Estado da validação e limitações
+
+Uma instalação limpa foi validada em ambiente isolado: instalação, banco, migrations, inicialização, cadastro, login, catálogo MangaDex, pedido, capa histórica e logout. A criação do pagamento retornou `503` sem token, conforme esperado. Testes automatizados com PostgreSQL isolado, typecheck, lint e formatação também passaram. O teste autenticado com o Juntos Se Faz continua bloqueado pela indisponibilidade da credencial.
+
+Esta aplicação é demonstrativa, não está pronta para produção nem processa pagamentos reais. Os rate limits são locais ao processo; limites compartilhados e proteção das rotas públicas, inclusive do proxy de imagens, dependem de infraestrutura adicional antes de qualquer implantação externa.
+
 ## Uso de IA
 
-As etapas de fundação, autenticação, catálogo, pedidos e integração simulada tiveram auxílio do GitHub Copilot via Copilot SDK no VS Code para estrutura, código, testes e documentação, usando o backend Food Project local como referência. A revisão humana pelo responsável pelo projeto ainda está pendente.
+O GitHub Copilot via Copilot SDK no VS Code auxiliou na estrutura, implementação, testes e documentação das etapas de fundação, autenticação, catálogo, pedidos, integração simulada e fechamento, usando o Food Project local como referência. A revisão assistida por IA identificou e corrigiu o acesso a capas fora dos snapshots. O fluxo listado acima foi exercitado por um script HTTP; testes manuais e revisão pelo responsável pelo projeto ainda estão pendentes.

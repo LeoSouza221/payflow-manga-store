@@ -98,3 +98,11 @@ export async function findOrders(userId: string, orderId?: string): Promise<Orde
     ),
   );
 }
+
+export async function hasCoverSnapshot(mangaId: string, coverUrl: string): Promise<boolean> {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM order_items WHERE mangadex_id = $1 AND cover_url_snapshot = $2 LIMIT 1`,
+    [mangaId, coverUrl],
+  );
+  return rows.length > 0;
+}

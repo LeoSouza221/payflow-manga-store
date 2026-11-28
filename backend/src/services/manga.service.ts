@@ -1,5 +1,6 @@
-import { InvalidMangaQueryError } from '../errors/manga.errors.js';
+import { InvalidMangaQueryError, MangaNotFoundError } from '../errors/manga.errors.js';
 import { mangaDexClient } from '../integrations/mangadex.client.js';
+import { hasCoverSnapshot } from '../repositories/order.repository.js';
 import type { MangaListOptions } from '../types/manga.js';
 
 const statuses = ['ongoing', 'completed', 'hiatus', 'cancelled'] as const;
@@ -46,6 +47,8 @@ export function getMangaCover(id: string) {
   return mangaDexClient.cover(id);
 }
 
-export function getMangaCoverVersion(id: string, fileName: string) {
+export async function getMangaCoverVersion(id: string, fileName: string) {
+  const coverUrl = `/api/mangas/${id}/covers/${fileName}`;
+  if (!(await hasCoverSnapshot(id, coverUrl))) throw new MangaNotFoundError();
   return mangaDexClient.coverVersion(id, fileName);
 }
