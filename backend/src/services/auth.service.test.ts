@@ -8,7 +8,12 @@ import * as users from '../repositories/user.repository.js';
 import * as sessions from '../repositories/session.repository.js';
 import { hashPassword } from './password.js';
 import { getMe, login, logout, refresh, register } from './auth.service.js';
-import { hashRefreshToken, newRefreshToken } from './token.js';
+import {
+  hashRefreshToken,
+  newRefreshToken,
+  parseRefreshToken,
+  verifyAccessToken,
+} from './token.js';
 
 vi.mock('../config/config.js', () => ({
   config: { jwtSecret: 'test-secret-with-at-least-32-bytes', accessTtl: '15m', refreshTtlDays: 7 },
@@ -98,6 +103,10 @@ describe('session authentication', () => {
     const storedHash = vi.mocked(sessions.createSession).mock.calls[0]?.[2];
     expect(storedHash).toMatch(/^[a-f0-9]{64}$/);
     expect(storedHash).not.toBe(result.refreshToken);
+    expect(await verifyAccessToken(result.accessToken)).toEqual({
+      userId,
+      sessionId: parseRefreshToken(result.refreshToken),
+    });
   });
 
   it('rejects invalid credentials without creating a session', async () => {
@@ -139,6 +148,7 @@ describe('session authentication', () => {
     const result = await refresh({ refreshToken: oldToken });
     expect(result.refreshToken).not.toBe(oldToken);
     expect(result.accessToken).toEqual(expect.any(String));
+    expect(await verifyAccessToken(result.accessToken)).toEqual({ userId, sessionId });
     expect(sessions.rotateSession).toHaveBeenCalledWith(
       sessionId,
       hashRefreshToken(oldToken),
