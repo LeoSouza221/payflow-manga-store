@@ -23,6 +23,15 @@ export async function findSessionUser(id: string): Promise<string | null> {
   return rows[0]?.user_id ?? null;
 }
 
+export async function isSessionActive(id: string, userId: string): Promise<boolean> {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM sessions
+     WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > NOW()`,
+    [id, userId],
+  );
+  return rows.length > 0;
+}
+
 export async function rotateSession(
   id: string,
   currentHash: string,

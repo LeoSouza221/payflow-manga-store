@@ -86,7 +86,7 @@ export async function login(
   };
   const id = randomUUID();
   const refreshToken = newRefreshToken(id);
-  const accessToken = await signAccessToken(user.id);
+  const accessToken = await signAccessToken(user.id, id);
   await sessions.createSession(
     id,
     user.id,
@@ -104,7 +104,7 @@ export async function refresh(body: unknown): Promise<AuthTokens> {
 
   if (!userId) throw new InvalidCredentialsError();
 
-  const accessToken = await signAccessToken(userId);
+  const accessToken = await signAccessToken(userId, sessionId);
   const refreshToken = newRefreshToken(sessionId);
   const rotated = await sessions.rotateSession(
     sessionId,

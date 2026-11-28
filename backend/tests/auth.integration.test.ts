@@ -87,6 +87,12 @@ describe.skipIf(process.env.DB_INTEGRATION_TEST !== '1')('authentication HTTP in
     return (await response.json()) as LoginResponse;
   }
 
+  function getMe(accessToken: string): Promise<Response> {
+    return fetch(`${baseUrl}/api/users/me`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+  }
+
   it('registers, rejects duplicates, logs in and protects /users/me', async () => {
     const { email, user } = await createAccount();
     const duplicate = await post('/api/auth/register', {
@@ -128,9 +134,13 @@ describe.skipIf(process.env.DB_INTEGRATION_TEST !== '1')('authentication HTTP in
     expect(response.status).toBe(200);
     const rotated = (await response.json()) as { refreshToken: string; accessToken: string };
     expect(rotated.refreshToken).not.toBe(first.refreshToken);
+    expect((await getMe(first.accessToken)).status).toBe(200);
+    expect((await getMe(rotated.accessToken)).status).toBe(200);
     expect((await post('/api/auth/refresh', { refreshToken: first.refreshToken })).status).toBe(
       401,
     );
+    expect((await getMe(first.accessToken)).status).toBe(401);
+    expect((await getMe(rotated.accessToken)).status).toBe(401);
     expect((await post('/api/auth/refresh', { refreshToken: rotated.refreshToken })).status).toBe(
       401,
     );
@@ -152,7 +162,7 @@ describe.skipIf(process.env.DB_INTEGRATION_TEST !== '1')('authentication HTTP in
     );
   });
 
-  it('rejects expired or logged-out sessions without invalidating existing access tokens', async () => {
+  it('rejects access tokens from expired sessions', async () => {
     const { email, user } = await createAccount();
     const expired = await login(email);
     await pool.query(
@@ -162,20 +172,49 @@ describe.skipIf(process.env.DB_INTEGRATION_TEST !== '1')('authentication HTTP in
     expect((await post('/api/auth/refresh', { refreshToken: expired.refreshToken })).status).toBe(
       401,
     );
-    const active = await login(email);
-    expect((await post('/api/auth/logout', { refreshToken: active.refreshToken })).status).toBe(
+    expect((await getMe(expired.accessToken)).status).toBe(401);
+  });
+
+  it('invalidates access tokens after logout without affecting another session', async () => {
+    const { email } = await createAccount();
+    const first = await login(email);
+    const other = await login(email);
+    expect((await getMe(first.accessToken)).status).toBe(200);
+    expect((await getMe(other.accessToken)).status).toBe(200);
+
+    const response = await post('/api/auth/refresh', { refreshToken: first.refreshToken });
+    expect(response.status).toBe(200);
+    const rotated = (await response.json()) as { accessToken: string; refreshToken: string };
+    expect((await getMe(rotated.accessToken)).status).toBe(200);
+    expect((await post('/api/auth/logout', { refreshToken: rotated.refreshToken })).status).toBe(
       200,
     );
-    expect((await post('/api/auth/refresh', { refreshToken: active.refreshToken })).status).toBe(
+    expect((await post('/api/auth/refresh', { refreshToken: rotated.refreshToken })).status).toBe(
       401,
     );
-    expect(
-      (
-        await fetch(`${baseUrl}/api/users/me`, {
-          headers: { Authorization: `Bearer ${active.accessToken}` },
-        })
-      ).status,
-    ).toBe(200);
+    expect((await getMe(first.accessToken)).status).toBe(401);
+    expect((await getMe(rotated.accessToken)).status).toBe(401);
+    expect((await getMe(other.accessToken)).status).toBe(200);
+  });
+
+  it('rejects a signed token when its user does not own the session', async () => {
+    const first = await createAccount();
+    const second = await createAccount();
+    const loginResult = await login(first.email);
+    const sessionId = loginResult.refreshToken.split('.')[0];
+    if (!sessionId) throw new Error('Missing session ID');
+    const { signAccessToken } = await import('../src/services/token.js');
+    const mismatched = await signAccessToken(second.user.id, sessionId);
+    expect((await getMe(mismatched)).status).toBe(401);
+    expect((await getMe(loginResult.accessToken)).status).toBe(200);
+  });
+
+  it('rejects an access token after its session is deleted', async () => {
+    const { email } = await createAccount();
+    const active = await login(email);
+    const sessionId = active.refreshToken.split('.')[0];
+    await pool.query('DELETE FROM sessions WHERE id = $1', [sessionId]);
+    expect((await getMe(active.accessToken)).status).toBe(401);
   });
 
   it('validates paths, request bodies and size limits', async () => {

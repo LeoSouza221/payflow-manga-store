@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createSession,
   findSessionUser,
+  isSessionActive,
   revokeSession,
   rotateSession,
 } from './session.repository.js';
@@ -49,6 +50,18 @@ describe('session repository', () => {
     );
   });
 
+  it('accepts only an existing active session for the matching user', async () => {
+    query.mockResolvedValueOnce({ rows: [{}] }).mockResolvedValueOnce({ rows: [] });
+    await expect(isSessionActive('session', 'user')).resolves.toBe(true);
+    await expect(isSessionActive('session', 'other')).resolves.toBe(false);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /id = \$1 AND user_id = \$2 AND revoked_at IS NULL AND expires_at > NOW\(\)/,
+      ),
+      ['session', 'user'],
+    );
+  });
+
   it('propagates failures from direct database operations', async () => {
     const error = new Error('unavailable');
     query.mockRejectedValue(error);
@@ -56,6 +69,7 @@ describe('session repository', () => {
       createSession('s', 'u', 'h', new Date(), { userAgent: null, ipAddress: null }),
     ).rejects.toBe(error);
     await expect(findSessionUser('s')).rejects.toBe(error);
+    await expect(isSessionActive('s', 'u')).rejects.toBe(error);
     await expect(revokeSession('s', 'h')).rejects.toBe(error);
   });
 });

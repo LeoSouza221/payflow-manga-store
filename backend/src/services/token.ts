@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { config } from '../config/config.js';
 import { InvalidCredentialsError } from '../errors/auth.errors.js';
+import type { AccessTokenClaims } from '../types/auth.js';
 
 const secret = new TextEncoder().encode(config.jwtSecret);
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -20,8 +21,8 @@ export function hashRefreshToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export async function signAccessToken(userId: string): Promise<string> {
-  return new SignJWT()
+export async function signAccessToken(userId: string, sessionId: string): Promise<string> {
+  return new SignJWT({ sid: sessionId })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(userId)
     .setIssuedAt()
@@ -29,11 +30,18 @@ export async function signAccessToken(userId: string): Promise<string> {
     .sign(secret);
 }
 
-export async function verifyAccessToken(token: string): Promise<string> {
+export async function verifyAccessToken(token: string): Promise<AccessTokenClaims> {
   const { payload } = await jwtVerify(token, secret, {
     algorithms: ['HS256'],
-    requiredClaims: ['sub', 'iat', 'exp'],
+    requiredClaims: ['sub', 'sid', 'iat', 'exp'],
   });
-  if (!payload.sub || !uuidPattern.test(payload.sub)) throw new InvalidCredentialsError();
-  return payload.sub;
+  if (
+    !payload.sub ||
+    !uuidPattern.test(payload.sub) ||
+    typeof payload.sid !== 'string' ||
+    !uuidPattern.test(payload.sid)
+  ) {
+    throw new InvalidCredentialsError();
+  }
+  return { userId: payload.sub, sessionId: payload.sid };
 }
