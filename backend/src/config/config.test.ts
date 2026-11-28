@@ -51,6 +51,14 @@ describe('configuration', () => {
     },
   );
 
+  it.each(['', 'http://api.mangadex.org', 'https://api.mangadex.org/path', 'not-a-url'])(
+    'rejects invalid MangaDex origin %j',
+    async (value) => {
+      vi.stubEnv('MANGADEX_API_BASE_URL', value);
+      await expect(import('./config.js')).rejects.toThrow('MANGADEX_API_BASE_URL');
+    },
+  );
+
   it('rejects invalid server port and environment', async () => {
     vi.stubEnv('PORT', '0');
     await expect(import('./config.js')).rejects.toThrow('PORT');

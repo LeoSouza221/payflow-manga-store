@@ -51,6 +51,20 @@ if (!/^[1-9]\d*$/.test(refreshDays) || Number(refreshDays) > 90) {
   throw new Error('Invalid REFRESH_TOKEN_TTL_DAYS: use 1 to 90 days');
 }
 
+function mangaDexBaseUrl(): string {
+  const value = process.env.MANGADEX_API_BASE_URL ?? 'https://api.mangadex.org';
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('Invalid MANGADEX_API_BASE_URL');
+  }
+  if (url.protocol !== 'https:' || url.origin !== value || url.username || url.password) {
+    throw new Error('Invalid MANGADEX_API_BASE_URL: expected an HTTPS origin');
+  }
+  return value;
+}
+
 export const config = {
   nodeEnv,
   port: port('PORT', process.env.PORT ?? '3000'),
@@ -58,6 +72,7 @@ export const config = {
   jwtSecret,
   accessTtl,
   refreshTtlDays: Number(refreshDays),
+  mangaDexBaseUrl: mangaDexBaseUrl(),
   database: {
     host: required('DB_HOST'),
     port: port('DB_PORT', process.env.DB_PORT ?? ''),

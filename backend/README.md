@@ -1,6 +1,6 @@
 # PayFlow Manga Store — Backend
 
-Backend demonstrativo de uma loja de mangás. A fundação e a autenticação estão implementadas; catálogo, pedidos e pagamentos ainda não foram implementados.
+Backend demonstrativo de uma loja de mangás. Fundação, autenticação e consulta ao catálogo estão implementadas; pedidos e pagamentos ainda não foram implementados.
 
 ## Stack e requisitos
 
@@ -40,6 +40,7 @@ Para executar o código compilado: `npm run build` e `npm start`. `npm run db:mi
 | `JWT_SECRET`                                              | Segredo obrigatório, mínimo de 32 bytes                     |
 | `JWT_ACCESS_TOKEN_TTL`                                    | Validade do access token: `1m` a `60m`; padrão `15m`        |
 | `REFRESH_TOKEN_TTL_DAYS`                                  | Validade da sessão: 1 a 90 dias; padrão 7                   |
+| `MANGADEX_API_BASE_URL`                                   | Origem HTTPS da API; padrão `https://api.mangadex.org`      |
 
 O Compose usa `DB_NAME`, `DB_USER`, `DB_PASSWORD` e `DB_PORT` do `.env`. Alterar credenciais depois da criação do volume não altera automaticamente o usuário ou banco já existentes.
 
@@ -81,10 +82,41 @@ Cada rota protegida verifica no PostgreSQL se a sessão do access token pertence
 
 As rotas de autenticação têm limite em memória de 20 requisições por minuto por IP e por endpoint, com resposta 429 e `Retry-After`. O limite é local ao processo e usa o endereço da conexão, sem confiar em cabeçalhos de proxy; em múltiplas instâncias ou atrás de proxy, é necessária proteção compartilhada e configuração apropriada na infraestrutura. Use HTTPS em ambientes externos e não registre tokens ou senhas.
 
-## Integrações
+## Catálogo MangaDex
 
-MangaDex, pedidos e Juntos Se Faz ainda não foram implementados nem validados; configuração de sandbox, webhook e contratos serão documentados nas etapas correspondentes. Não há deploy documentado nesta etapa.
+Os metadados são fornecidos por [MangaDex](https://mangadex.org/). Este projeto é pessoal, gratuito e educativo: não comercializa o conteúdo nem processa pagamentos reais. A [política de uso da API](https://api.mangadex.org/docs/) restringe serviços pagos; consulte-a antes de alterar esse escopo. O frontend também deve exibir atribuição visível à MangaDex ao apresentar seus dados.
+
+As rotas são públicas e aceitam somente GET:
+
+- `/api/mangas`: lista com `title` opcional (texto não vazio, até 100 caracteres), `status` opcional (`ongoing`, `completed`, `hiatus` ou `cancelled`), `limit` de 1 a 100 (padrão 10) e `offset` a partir de 0 (padrão 0). A soma de `offset + limit` não pode ultrapassar 10000. Parâmetros desconhecidos ou repetidos são rejeitados.
+- `/api/mangas/:id`: detalhes de um mangá pelo UUID MangaDex.
+- `/api/mangas/:id/cover`: imagem da capa, quando disponível.
+
+Exemplo com o servidor iniciado:
+
+```sh
+curl 'http://localhost:3000/api/mangas?title=one%20piece&limit=5&offset=0'
+# Copie um id da resposta e substitua <id> nos comandos abaixo.
+curl 'http://localhost:3000/api/mangas/<id>'
+curl -o cover-image 'http://localhost:3000/api/mangas/<id>/cover'
+```
+
+A lista responde com `{"data":[...],"limit":10,"offset":0,"total":123}`; o detalhe responde com `{"manga":{...}}`. Cada mangá possui `id`, `title`, `description` (texto ou `null`), `coverUrl` (caminho relativo ou `null`), `authors`, `artists`, `tags`, `status` e `priceInCents`. As listas de autores, artistas e tags podem estar vazias. Título, descrição e tags priorizam português brasileiro, português e inglês, com fallback para outro idioma disponível. Apenas obras classificadas como `safe` são exibidas.
+
+### Como a integração funciona
+
+1. A rota reconhece o caminho e valida o formato do UUID. O serviço valida e normaliza os filtros antes de consultar a API.
+2. O cliente em `src/integrations/mangadex.client.ts` envia uma requisição HTTPS ao endpoint `/manga` da MangaDex, com `User-Agent`, filtros de conteúdo e `includes[]` para receber capa, autores e artistas na mesma resposta. O detalhe usa `/manga/:id`. Os parâmetros seguem a [documentação oficial](https://api.mangadex.org/docs/03-manga/search/).
+3. Como respostas externas podem mudar ou falhar, o cliente verifica sua estrutura e converte os dados para o DTO próprio do backend. Nenhum catálogo é gravado no PostgreSQL.
+4. A MangaDex não informa preço: `priceInCents` é um valor **fictício**, fixado pelo servidor em 2990 centavos (R$ 29,90), sem cobrança real. Centavos inteiros evitam erros de arredondamento com ponto flutuante.
+5. A capa passa pelo backend, em vez de fazer hotlink direto. O servidor consulta o nome da imagem na MangaDex, aceita somente um nome seguro e busca a imagem na origem fixa `uploads.mangadex.org`; não aceita URLs arbitrárias. A resposta limita o tamanho a 5 MiB, verifica o tipo de imagem e desabilita redirecionamentos.
+6. As chamadas têm timeout de 8 segundos, inclusive durante a leitura da resposta. O limite preventivo local é de quatro chamadas à API por segundo por processo; uma resposta 429 ativa uma pausa baseada em `Retry-After`, sem tentativa automática. Esse controle **não é compartilhado** entre processos ou aplicações no mesmo IP: a [limitação global da MangaDex](https://api.mangadex.org/docs/2-limitations/) exige coordenação externa nesses casos.
+7. O controller traduz erros para HTTP: parâmetros inválidos `400`, mangá/capa inexistente ou conteúdo não seguro `404`, resposta externa inválida `502`, indisponibilidade ou limite `503` e timeout `504`. Erros inesperados retornam `500`. Os testes simulam a MangaDex e verificam tanto as camadas isoladas quanto as rotas HTTP sem depender da rede externa.
+
+## Próximas integrações
+
+Pedidos e Juntos Se Faz ainda não foram implementados nem validados; configuração de sandbox, webhook e contratos serão documentados nas etapas correspondentes. Não há deploy documentado nesta etapa.
 
 ## Uso de IA
 
-As etapas de fundação e autenticação tiveram auxílio do GitHub Copilot via Copilot SDK no VS Code para estrutura, código, testes e documentação, usando o backend Food Project local como referência. A revisão humana e a validação manual pelo responsável pelo projeto ainda estão pendentes.
+As etapas de fundação, autenticação e catálogo tiveram auxílio do GitHub Copilot via Copilot SDK no VS Code para estrutura, código, testes e documentação, usando o backend Food Project local como referência. A revisão humana e a validação manual pelo responsável pelo projeto ainda estão pendentes.
