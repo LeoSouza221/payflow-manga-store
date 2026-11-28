@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { authRoutes } from './auth.routes.js';
 import { userRoutes } from './user.routes.js';
 import { mangaRoutes } from './manga.routes.js';
+import { orderRoutes } from './order.routes.js';
 
 export async function routes(req: IncomingMessage, res: ServerResponse): Promise<void> {
   res.setHeader('Content-Type', 'application/json');
@@ -22,6 +23,10 @@ export async function routes(req: IncomingMessage, res: ServerResponse): Promise
   }
   if (pathname === '/api/mangas' || pathname.startsWith('/api/mangas/')) {
     await mangaRoutes(req, res, url);
+    return;
+  }
+  if (pathname === '/api/orders' || pathname.startsWith('/api/orders/')) {
+    await orderRoutes(req, res, url);
     return;
   }
   res.writeHead(404).end(JSON.stringify({ error: 'Not Found' }));

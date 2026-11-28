@@ -247,9 +247,46 @@ export class MangaDexClient {
     return (await this.details(id)).manga;
   }
 
+  async getMany(ids: string[]): Promise<Manga[]> {
+    const mangas: Manga[] = [];
+    for (let start = 0; start < ids.length; start += 100) {
+      const batch = ids.slice(start, start + 100);
+      const requested = new Set(batch.map((id) => id.toLowerCase()));
+      const url = this.mangaUrl('/manga');
+      url.searchParams.set('limit', String(batch.length));
+      url.searchParams.set('offset', '0');
+      url.searchParams.append('contentRating[]', 'safe');
+      for (const id of batch) url.searchParams.append('ids[]', id);
+      const response = await this.json(url);
+      if (!Array.isArray(response.data)) throw new MangaDexResponseError('Invalid MangaDex list');
+      const received = new Set<string>();
+      for (const entry of response.data) {
+        const { manga, coverFile } = mapManga(entry);
+        if (coverFile) {
+          manga.coverUrl = `/api/mangas/${manga.id}/covers/${encodeURIComponent(coverFile)}`;
+        }
+        const id = manga.id.toLowerCase();
+        if (!requested.has(id) || received.has(id)) {
+          throw new MangaDexResponseError('Unexpected MangaDex manga');
+        }
+        received.add(id);
+        mangas.push(manga);
+      }
+      if (received.size !== requested.size) throw new MangaNotFoundError('Manga not found');
+    }
+    return mangas;
+  }
+
   async cover(id: string): Promise<MangaCover> {
     const { coverFile } = await this.details(id);
     if (!coverFile) throw new MangaNotFoundError('Manga cover not found');
+    return this.coverVersion(id, coverFile);
+  }
+
+  async coverVersion(id: string, coverFile: string): Promise<MangaCover> {
+    if (!uuidPattern.test(id) || !coverNamePattern.test(coverFile) || coverFile.includes('..')) {
+      throw new MangaNotFoundError('Manga cover not found');
+    }
     const url = new URL(`/covers/${id}/${encodeURIComponent(coverFile)}`, uploadsOrigin);
     const response = await this.request(url, false);
     const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();

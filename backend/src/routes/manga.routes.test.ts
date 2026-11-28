@@ -7,6 +7,7 @@ vi.mock('../controllers/manga.controller.js', () => ({
   listMangasController: vi.fn(),
   getMangaController: vi.fn(),
   getMangaCoverController: vi.fn(),
+  getMangaCoverVersionController: vi.fn(),
 }));
 
 const id = 'f7d8ee5b-bb66-498f-9ea1-aa111dc0eaed';
@@ -25,9 +26,15 @@ describe('public manga routes', () => {
     await mangaRoutes(request, response, listUrl);
     await mangaRoutes(request, response, url(`/api/mangas/${id}`));
     await mangaRoutes(request, response, url(`/api/mangas/${id}/cover`));
+    await mangaRoutes(request, response, url(`/api/mangas/${id}/covers/cover.png`));
     expect(controllers.listMangasController).toHaveBeenCalledWith(response, listUrl.searchParams);
     expect(controllers.getMangaController).toHaveBeenCalledWith(response, id);
     expect(controllers.getMangaCoverController).toHaveBeenCalledWith(response, id);
+    expect(controllers.getMangaCoverVersionController).toHaveBeenCalledWith(
+      response,
+      id,
+      'cover.png',
+    );
   });
 
   it('rejects invalid IDs, unknown paths and query strings on detail routes', async () => {

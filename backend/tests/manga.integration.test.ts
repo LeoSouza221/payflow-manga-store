@@ -7,6 +7,7 @@ vi.mock('../src/config/config.js', () => ({
 }));
 vi.mock('../src/routes/auth.routes.js', () => ({ authRoutes: vi.fn() }));
 vi.mock('../src/routes/user.routes.js', () => ({ userRoutes: vi.fn() }));
+vi.mock('../src/routes/order.routes.js', () => ({ orderRoutes: vi.fn() }));
 
 const realFetch = globalThis.fetch;
 const externalFetch = vi.fn<typeof fetch>();
@@ -83,5 +84,18 @@ describe('public catalog HTTP integration', () => {
     expect((await realFetch(`${baseUrl}/api/mangas`)).status).toBe(503);
     expect((await realFetch(`${baseUrl}/api/mangas/not-a-uuid`)).status).toBe(400);
     expect((await realFetch(`${baseUrl}/api/mangas`, { method: 'POST' })).status).toBe(405);
+  });
+
+  it('serves a historical cover without fetching current metadata', async () => {
+    externalFetch.mockResolvedValueOnce(
+      new Response('old image', { headers: { 'Content-Type': 'image/png' } }),
+    );
+    const response = await realFetch(`${baseUrl}/api/mangas/${id}/covers/old.png`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('old image');
+    expect(externalFetch).toHaveBeenCalledOnce();
+    expect(String(externalFetch.mock.calls[0]?.[0])).toBe(
+      `https://uploads.mangadex.org/covers/${id}/old.png`,
+    );
   });
 });
