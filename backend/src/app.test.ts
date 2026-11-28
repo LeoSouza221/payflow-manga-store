@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 
 vi.mock('./routes/auth.routes.js', () => ({ authRoutes: vi.fn() }));
 vi.mock('./routes/user.routes.js', () => ({ userRoutes: vi.fn() }));
+vi.mock('./routes/manga.routes.js', () => ({ mangaRoutes: vi.fn() }));
 
 const origin = 'http://localhost:5173';
 const server = createApp(origin);
