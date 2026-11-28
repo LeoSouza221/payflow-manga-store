@@ -8,6 +8,7 @@ vi.mock('../src/config/config.js', () => ({
 vi.mock('../src/routes/auth.routes.js', () => ({ authRoutes: vi.fn() }));
 vi.mock('../src/routes/user.routes.js', () => ({ userRoutes: vi.fn() }));
 vi.mock('../src/routes/order.routes.js', () => ({ orderRoutes: vi.fn() }));
+vi.mock('../src/repositories/order.repository.js', () => ({ hasCoverSnapshot: vi.fn() }));
 
 const realFetch = globalThis.fetch;
 const externalFetch = vi.fn<typeof fetch>();
@@ -87,6 +88,8 @@ describe('public catalog HTTP integration', () => {
   });
 
   it('serves a historical cover without fetching current metadata', async () => {
+    const { hasCoverSnapshot } = await import('../src/repositories/order.repository.js');
+    vi.mocked(hasCoverSnapshot).mockResolvedValueOnce(true);
     externalFetch.mockResolvedValueOnce(
       new Response('old image', { headers: { 'Content-Type': 'image/png' } }),
     );
@@ -97,5 +100,13 @@ describe('public catalog HTTP integration', () => {
     expect(String(externalFetch.mock.calls[0]?.[0])).toBe(
       `https://uploads.mangadex.org/covers/${id}/old.png`,
     );
+  });
+
+  it('does not proxy a historical cover that was not recorded in an order', async () => {
+    const { hasCoverSnapshot } = await import('../src/repositories/order.repository.js');
+    vi.mocked(hasCoverSnapshot).mockResolvedValueOnce(false);
+    const response = await realFetch(`${baseUrl}/api/mangas/${id}/covers/other.png`);
+    expect(response.status).toBe(404);
+    expect(externalFetch).not.toHaveBeenCalled();
   });
 });

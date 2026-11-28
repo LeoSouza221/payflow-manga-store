@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { InvalidMangaQueryError } from '../errors/manga.errors.js';
+import { InvalidMangaQueryError, MangaNotFoundError } from '../errors/manga.errors.js';
 import { mangaDexClient } from '../integrations/mangadex.client.js';
-import { getManga, getMangaCover, listMangas } from './manga.service.js';
+import { hasCoverSnapshot } from '../repositories/order.repository.js';
+import { getManga, getMangaCover, getMangaCoverVersion, listMangas } from './manga.service.js';
 
 vi.mock('../integrations/mangadex.client.js', () => ({
-  mangaDexClient: { list: vi.fn(), get: vi.fn(), cover: vi.fn() },
+  mangaDexClient: { list: vi.fn(), get: vi.fn(), cover: vi.fn(), coverVersion: vi.fn() },
 }));
+vi.mock('../repositories/order.repository.js', () => ({ hasCoverSnapshot: vi.fn() }));
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -58,5 +60,20 @@ describe('manga service', () => {
     await expect(getManga('id')).rejects.toBe(error);
     await getMangaCover('id');
     expect(mangaDexClient.cover).toHaveBeenCalledWith('id');
+  });
+
+  it('only serves a historical cover that is present in an order snapshot', async () => {
+    vi.mocked(hasCoverSnapshot).mockResolvedValueOnce(true);
+    await getMangaCoverVersion('manga-id', 'original.png');
+    expect(hasCoverSnapshot).toHaveBeenCalledWith(
+      'manga-id',
+      '/api/mangas/manga-id/covers/original.png',
+    );
+    expect(mangaDexClient.coverVersion).toHaveBeenCalledWith('manga-id', 'original.png');
+    vi.mocked(hasCoverSnapshot).mockResolvedValueOnce(false);
+    await expect(getMangaCoverVersion('manga-id', 'other.png')).rejects.toBeInstanceOf(
+      MangaNotFoundError,
+    );
+    expect(mangaDexClient.coverVersion).toHaveBeenCalledOnce();
   });
 });

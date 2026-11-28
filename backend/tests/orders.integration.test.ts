@@ -5,8 +5,13 @@ import { fileURLToPath } from 'node:url';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-const { getMany } = vi.hoisted(() => ({ getMany: vi.fn() }));
-vi.mock('../src/integrations/mangadex.client.js', () => ({ mangaDexClient: { getMany } }));
+const { getMany, coverVersion } = vi.hoisted(() => ({
+  getMany: vi.fn(),
+  coverVersion: vi.fn(),
+}));
+vi.mock('../src/integrations/mangadex.client.js', () => ({
+  mangaDexClient: { getMany, coverVersion },
+}));
 
 const mangaId = 'f7d8ee5b-bb66-498f-9ea1-aa111dc0eaed';
 const manga = {
@@ -122,6 +127,17 @@ describe.skipIf(process.env.DB_INTEGRATION_TEST !== '1')(
         },
       });
       expect(getMany).toHaveBeenCalledOnce();
+      coverVersion.mockResolvedValueOnce({
+        contentType: 'image/png',
+        body: Buffer.from('snapshot'),
+      });
+      const historicalCover = await fetch(`${baseUrl}${manga.coverUrl}`);
+      expect(historicalCover.status).toBe(200);
+      expect(await historicalCover.text()).toBe('snapshot');
+      expect((await fetch(`${baseUrl}/api/mangas/${mangaId}/covers/unlisted.png`)).status).toBe(
+        404,
+      );
+      expect(coverVersion).toHaveBeenCalledOnce();
       const foreign = { Authorization: `Bearer ${other.accessToken}` };
       expect((await fetch(`${baseUrl}/api/orders/${order.id}`, { headers: foreign })).status).toBe(
         404,
