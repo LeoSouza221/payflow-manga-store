@@ -137,6 +137,7 @@ Entidades esperadas: `users`, `sessions`, `orders`, `order_items`, `payments`.
 ## 7. Convenções de código
 
 - TypeScript com ES Modules.
+- Organizar tipos compartilhados em `types/` por domínio ou responsabilidade: tipos de usuário em `user.ts`, de sessão em `session.ts` e de autenticação em `auth.ts`. Não reunir tipos de domínios diferentes no mesmo arquivo apenas por serem usados no mesmo fluxo.
 - Manter os padrões de lint/format já configurados.
 - Preferir tipos explícitos; evitar `any`.
 - Usar nomes claros e consistentes.
