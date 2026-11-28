@@ -18,11 +18,15 @@ export async function mangaRoutes(
   const isDetail = parts.length === 4 && parts[1] === 'api' && parts[2] === 'mangas';
   const isCover =
     parts.length === 5 && parts[1] === 'api' && parts[2] === 'mangas' && parts[4] === 'cover';
+
   if (!isList && !isDetail && !isCover) return sendJson(res, 404, { error: 'Not Found' });
+
   if (!isList && (!parts[3] || !uuid.test(parts[3])))
     return sendJson(res, 400, { error: 'Invalid manga ID' });
+
   if (req.method !== 'GET')
     return sendJson(res, 405, { error: 'Method Not Allowed' }, { Allow: 'GET' });
+
   if (isList) return listMangasController(res, url.searchParams);
   if (url.search) return sendJson(res, 400, { error: 'Invalid query' });
   const id = parts[3]!;
