@@ -12,7 +12,7 @@
     "start": "node dist/server.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -20,12 +20,14 @@
   },
   "dependencies": {
     "dotenv": "^16.6.1",
+    "jose": "^6.2.18",
     "pg": "^8.16.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.19.1",
     "@types/pg": "^8.15.6",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.16.0",
     "globals": "^17.14.0",
     "prettier": "^3.6.2",

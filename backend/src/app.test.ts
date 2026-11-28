@@ -1,6 +1,9 @@
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
+
+vi.mock('./routes/auth.routes.js', () => ({ authRoutes: vi.fn() }));
+vi.mock('./routes/user.routes.js', () => ({ userRoutes: vi.fn() }));
 
 const origin = 'http://localhost:5173';
 const server = createApp(origin);

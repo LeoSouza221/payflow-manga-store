@@ -1,10 +1,21 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { authRoutes } from './auth.routes.js';
+import { userRoutes } from './user.routes.js';
 
-export function routes(req: IncomingMessage, res: ServerResponse): void {
+export async function routes(req: IncomingMessage, res: ServerResponse): Promise<void> {
   res.setHeader('Content-Type', 'application/json');
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+
   if (req.method === 'GET' && pathname === '/health') {
     res.writeHead(200).end(JSON.stringify({ status: 'ok' }));
+    return;
+  }
+  if (pathname === '/api/auth' || pathname.startsWith('/api/auth/')) {
+    await authRoutes(req, res, pathname);
+    return;
+  }
+  if (pathname === '/api/users' || pathname.startsWith('/api/users/')) {
+    await userRoutes(req, res, pathname);
     return;
   }
   res.writeHead(404).end(JSON.stringify({ error: 'Not Found' }));

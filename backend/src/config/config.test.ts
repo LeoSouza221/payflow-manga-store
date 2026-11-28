@@ -12,6 +12,9 @@ beforeEach(() => {
   vi.stubEnv('DB_USER', 'test');
   vi.stubEnv('DB_PASSWORD', 'test');
   vi.stubEnv('FRONTEND_ORIGIN', 'http://localhost:5173');
+  vi.stubEnv('JWT_SECRET', 'a'.repeat(32));
+  vi.stubEnv('JWT_ACCESS_TOKEN_TTL', '15m');
+  vi.stubEnv('REFRESH_TOKEN_TTL_DAYS', '7');
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -55,5 +58,16 @@ describe('configuration', () => {
     vi.stubEnv('PORT', '3000');
     vi.stubEnv('NODE_ENV', 'staging');
     await expect(import('./config.js')).rejects.toThrow('NODE_ENV');
+  });
+
+  it.each([
+    ['JWT_SECRET', 'short'],
+    ['JWT_ACCESS_TOKEN_TTL', '61m'],
+    ['JWT_ACCESS_TOKEN_TTL', '0m'],
+    ['REFRESH_TOKEN_TTL_DAYS', '91'],
+    ['REFRESH_TOKEN_TTL_DAYS', '1.5'],
+  ])('rejects invalid %s', async (name, value) => {
+    vi.stubEnv(name, value);
+    await expect(import('./config.js')).rejects.toThrow(name);
   });
 });
