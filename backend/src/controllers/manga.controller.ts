@@ -7,7 +7,13 @@ import {
   MangaNotFoundError,
 } from '../errors/manga.errors.js';
 import { sendJson } from '../http/json.js';
-import { getManga, getMangaCover, listMangas } from '../services/manga.service.js';
+import {
+  getManga,
+  getMangaCover,
+  getMangaCoverVersion,
+  listMangas,
+} from '../services/manga.service.js';
+import type { MangaCover } from '../types/manga.js';
 
 function handleError(res: ServerResponse, error: unknown): void {
   if (error instanceof InvalidMangaQueryError)
@@ -41,9 +47,12 @@ export async function getMangaController(res: ServerResponse, id: string): Promi
   }
 }
 
-export async function getMangaCoverController(res: ServerResponse, id: string): Promise<void> {
+async function sendCover(
+  res: ServerResponse,
+  fetchCover: () => Promise<MangaCover>,
+): Promise<void> {
   try {
-    const cover = await getMangaCover(id);
+    const cover = await fetchCover();
     res.writeHead(200, {
       'Content-Type': cover.contentType,
       'Content-Length': cover.body.length,
@@ -54,4 +63,16 @@ export async function getMangaCoverController(res: ServerResponse, id: string): 
   } catch (error) {
     handleError(res, error);
   }
+}
+
+export function getMangaCoverController(res: ServerResponse, id: string): Promise<void> {
+  return sendCover(res, () => getMangaCover(id));
+}
+
+export function getMangaCoverVersionController(
+  res: ServerResponse,
+  id: string,
+  fileName: string,
+): Promise<void> {
+  return sendCover(res, () => getMangaCoverVersion(id, fileName));
 }

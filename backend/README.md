@@ -1,6 +1,6 @@
 # PayFlow Manga Store — Backend
 
-Backend demonstrativo de uma loja de mangás. Fundação, autenticação e consulta ao catálogo estão implementadas; pedidos e pagamentos ainda não foram implementados.
+Backend demonstrativo de uma loja de mangás. Fundação, autenticação, catálogo e pedidos estão implementados; pagamentos ainda não foram implementados.
 
 ## Stack e requisitos
 
@@ -27,7 +27,7 @@ npm run dev
 
 O servidor valida a configuração e a conexão com PostgreSQL antes de aceitar requisições. Consulte `GET http://localhost:3000/health` para verificar o processo HTTP; esse endpoint não verifica continuamente a disponibilidade do banco.
 
-Para executar o código compilado: `npm run build` e `npm start`. `npm run db:migrate` deve ser executado separadamente antes de iniciar. As migrations ficam em `src/database/migrations/`; o executor registra nomes em `schema_migrations`, usa lock do PostgreSQL e executa cada arquivo em transação. A primeira migration cria usuários e sessões. Execute o comando a partir desta pasta com os arquivos de migration disponíveis.
+Para executar o código compilado: `npm run build` e `npm start`. `npm run db:migrate` deve ser executado separadamente antes de iniciar e após receber novas migrations. As migrations ficam em `src/database/migrations/`; o executor registra nomes em `schema_migrations`, usa lock do PostgreSQL e executa cada arquivo em transação. A primeira cria usuários e sessões; a segunda cria pedidos e itens. Execute o comando a partir desta pasta com os arquivos de migration disponíveis.
 
 ## Configuração
 
@@ -63,7 +63,7 @@ NODE_ENV=test DB_INTEGRATION_TEST=1 npm test
 docker compose --env-file .env.test -p payflow-manga-test stop
 ```
 
-O projeto Compose separado usa outro volume e a porta 15435; não use os dados de produção ou desenvolvimento para testes. A variável `NODE_ENV=test` deve ser definida no comando, pois determina qual arquivo a aplicação carrega. O teste de migrations cria e remove um schema próprio; o teste de autenticação aplica as migrations no banco de teste e remove os usuários e sessões criados. Os demais testes não precisam de conexão PostgreSQL.
+O projeto Compose separado usa outro volume e a porta 15435; não use os dados de produção ou desenvolvimento para testes. A variável `NODE_ENV=test` deve ser definida no comando, pois determina qual arquivo a aplicação carrega. O teste de migrations cria e remove um schema próprio; os testes de autenticação e pedidos aplicam as migrations no banco de teste e removem os registros criados. Os demais testes não precisam de conexão PostgreSQL.
 
 ## Autenticação
 
@@ -91,6 +91,7 @@ As rotas são públicas e aceitam somente GET:
 - `/api/mangas`: lista com `title` opcional (texto não vazio, até 100 caracteres), `status` opcional (`ongoing`, `completed`, `hiatus` ou `cancelled`), `limit` de 1 a 100 (padrão 10) e `offset` a partir de 0 (padrão 0). A soma de `offset + limit` não pode ultrapassar 10000. Parâmetros desconhecidos ou repetidos são rejeitados.
 - `/api/mangas/:id`: detalhes de um mangá pelo UUID MangaDex.
 - `/api/mangas/:id/cover`: imagem da capa, quando disponível.
+- `/api/mangas/:id/covers/:filename`: versão específica da capa usada nos snapshots dos pedidos.
 
 Exemplo com o servidor iniciado:
 
@@ -113,10 +114,26 @@ A lista responde com `{"data":[...],"limit":10,"offset":0,"total":123}`; o detal
 6. As chamadas têm timeout de 8 segundos, inclusive durante a leitura da resposta. O limite preventivo local é de quatro chamadas à API por segundo por processo; uma resposta 429 ativa uma pausa baseada em `Retry-After`, sem tentativa automática. Esse controle **não é compartilhado** entre processos ou aplicações no mesmo IP: a [limitação global da MangaDex](https://api.mangadex.org/docs/2-limitations/) exige coordenação externa nesses casos.
 7. O controller traduz erros para HTTP: parâmetros inválidos `400`, mangá/capa inexistente ou conteúdo não seguro `404`, resposta externa inválida `502`, indisponibilidade ou limite `503` e timeout `504`. Erros inesperados retornam `500`. Os testes simulam a MangaDex e verificam tanto as camadas isoladas quanto as rotas HTTP sem depender da rede externa.
 
+## Pedidos e snapshots
+
+Todas as rotas de pedido exigem `Authorization: Bearer <accessToken>` de uma sessão ativa:
+
+- `POST /api/orders`: recebe `{"items":[{"mangaId":"<uuid>","quantity":2}]}` e responde `201` com `{"order":{...}}`.
+- `GET /api/orders`: responde `{"orders":[...]}` somente com os pedidos do usuário autenticado.
+- `GET /api/orders/:id`: responde `{"order":{...}}` somente para o dono; um pedido de outro usuário retorna `404`.
+
+O corpo deve conter apenas `items`; cada item aceita apenas `mangaId` e `quantity`, um inteiro positivo. IDs repetidos são normalizados e suas quantidades somadas. Não há limite comercial de quantidade ou número de itens, mas o corpo HTTP é limitado a 16 KiB e quantidades e valores devem caber nos inteiros seguros do JavaScript. Preços e totais enviados pelo cliente são rejeitados.
+
+Na criação, o backend consulta os mangás em lotes de até 100 IDs na MangaDex, valida sua disponibilidade, obtém os preços definidos no servidor e calcula os subtotais e o total em centavos. Caso qualquer item falhe, nada é salvo. Depois disso, uma única transação PostgreSQL grava o pedido e todos os itens; se alguma gravação falhar, ela é desfeita. O pedido começa em `pending_payment`, com moeda `BRL`: não existe cobrança nem pagamento nessa etapa.
+
+Um **snapshot** é uma cópia dos dados relevantes no momento da criação: ID MangaDex, título, URL específica da capa, preço unitário, quantidade e subtotal. O histórico é lido dessa cópia no PostgreSQL, sem consultar novamente a API ou recalcular o preço. Por exemplo, duas unidades a 2990 centavos ficam registradas com subtotal 5980 mesmo que o preço demonstrativo mude depois. A URL da capa aponta para o arquivo específico obtido na criação; a imagem continua na MangaDex e pode deixar de funcionar se o provedor removê-la. A imagem não é armazenada no banco.
+
+Erros de corpo ou valor inválido retornam `400`, sessão inválida `401`, pedido ou mangá inexistente `404`, corpo maior que 16 KiB `413`, tipo de conteúdo inadequado `415`, resposta externa inválida `502`, indisponibilidade ou limite externo `503` e timeout `504`. `POST` não é idempotente: repetir uma requisição bem-sucedida cria outro pedido.
+
 ## Próximas integrações
 
-Pedidos e Juntos Se Faz ainda não foram implementados nem validados; configuração de sandbox, webhook e contratos serão documentados nas etapas correspondentes. Não há deploy documentado nesta etapa.
+Juntos Se Faz ainda não foi implementado nem validado; configuração de sandbox, webhook e contratos serão documentados na etapa correspondente. Não há deploy documentado nesta etapa.
 
 ## Uso de IA
 
-As etapas de fundação, autenticação e catálogo tiveram auxílio do GitHub Copilot via Copilot SDK no VS Code para estrutura, código, testes e documentação, usando o backend Food Project local como referência. A revisão humana e a validação manual pelo responsável pelo projeto ainda estão pendentes.
+As etapas de fundação, autenticação, catálogo e pedidos tiveram auxílio do GitHub Copilot via Copilot SDK no VS Code para estrutura, código, testes e documentação, usando o backend Food Project local como referência. A revisão humana pelo responsável pelo projeto ainda está pendente.

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   getMangaController,
   getMangaCoverController,
+  getMangaCoverVersionController,
   listMangasController,
 } from '../controllers/manga.controller.js';
 import { sendJson } from '../http/json.js';
@@ -18,8 +19,14 @@ export async function mangaRoutes(
   const isDetail = parts.length === 4 && parts[1] === 'api' && parts[2] === 'mangas';
   const isCover =
     parts.length === 5 && parts[1] === 'api' && parts[2] === 'mangas' && parts[4] === 'cover';
-
-  if (!isList && !isDetail && !isCover) return sendJson(res, 404, { error: 'Not Found' });
+  const isCoverVersion =
+    parts.length === 6 &&
+    parts[1] === 'api' &&
+    parts[2] === 'mangas' &&
+    parts[4] === 'covers' &&
+    !!parts[5];
+  if (!isList && !isDetail && !isCover && !isCoverVersion)
+    return sendJson(res, 404, { error: 'Not Found' });
 
   if (!isList && (!parts[3] || !uuid.test(parts[3])))
     return sendJson(res, 400, { error: 'Invalid manga ID' });
@@ -31,5 +38,6 @@ export async function mangaRoutes(
   if (url.search) return sendJson(res, 400, { error: 'Invalid query' });
   const id = parts[3]!;
   if (isCover) return getMangaCoverController(res, id);
+  if (isCoverVersion) return getMangaCoverVersionController(res, id, parts[5]!);
   return getMangaController(res, id);
 }

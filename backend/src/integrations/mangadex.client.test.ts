@@ -40,6 +40,55 @@ beforeEach(() => {
 });
 
 describe('MangaDex client', () => {
+  it('fetches a batch by ID and preserves the exact cover filename', async () => {
+    const result = await client.getMany([id]);
+    expect(result[0]?.coverUrl).toBe(`/api/mangas/${id}/covers/${file}`);
+    const url = fetcher.mock.calls[0]?.[0] as URL;
+    expect(url.searchParams.getAll('ids[]')).toEqual([id]);
+    expect(url.searchParams.get('limit')).toBe('1');
+  });
+
+  it('splits requests exceeding the provider limit of 100 IDs', async () => {
+    const ids = Array.from(
+      { length: 101 },
+      (_, index) => `00000000-0000-0000-0000-${String(index).padStart(12, '0')}`,
+    );
+    fetcher.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ result: 'ok', data: ids.slice(0, 100).map((id) => ({ ...manga, id })) }),
+      ),
+    );
+    fetcher.mockResolvedValueOnce(
+      new Response(JSON.stringify({ result: 'ok', data: [{ ...manga, id: ids[100] }] })),
+    );
+    await expect(client.getMany(ids)).resolves.toHaveLength(101);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect((fetcher.mock.calls[0]?.[0] as URL).searchParams.getAll('ids[]')).toHaveLength(100);
+    expect((fetcher.mock.calls[1]?.[0] as URL).searchParams.getAll('ids[]')).toHaveLength(1);
+  });
+
+  it('rejects missing and unexpected mangas in a batch', async () => {
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ result: 'ok', data: [] })));
+    await expect(client.getMany([id])).rejects.toBeInstanceOf(MangaNotFoundError);
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify(page)));
+    await expect(client.getMany(['00000000-0000-0000-0000-000000000000'])).rejects.toBeInstanceOf(
+      MangaDexResponseError,
+    );
+  });
+
+  it('proxies a specific historical cover without requesting mutable metadata', async () => {
+    fetcher.mockResolvedValueOnce(
+      new Response('image', { headers: { 'Content-Type': 'image/png' } }),
+    );
+    await expect(client.coverVersion(id, file)).resolves.toMatchObject({
+      contentType: 'image/png',
+    });
+    expect(String(fetcher.mock.calls[0]?.[0])).toBe(
+      `https://uploads.mangadex.org/covers/${id}/${file}`,
+    );
+    await expect(client.coverVersion(id, '../secret')).rejects.toBeInstanceOf(MangaNotFoundError);
+  });
+
   it('sends documented search parameters and maps metadata to an internal DTO', async () => {
     const result = await client.list({ limit: 10, offset: 0, title: 'Test', status: 'ongoing' });
     expect(result).toEqual({

@@ -45,3 +45,7 @@ export function getManga(id: string) {
 export function getMangaCover(id: string) {
   return mangaDexClient.cover(id);
 }
+
+export function getMangaCoverVersion(id: string, fileName: string) {
+  return mangaDexClient.coverVersion(id, fileName);
+}
