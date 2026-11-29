@@ -27,7 +27,7 @@ npm run dev
 
 O servidor valida a configuração e a conexão com PostgreSQL antes de aceitar requisições. Consulte `GET http://localhost:3000/health` para verificar o processo HTTP; esse endpoint não verifica continuamente a disponibilidade do banco.
 
-Para executar o código compilado: `npm run build` e `npm start`. `npm run db:migrate` deve ser executado separadamente antes de iniciar e após receber novas migrations. As migrations ficam em `src/database/migrations/`; o executor registra nomes em `schema_migrations`, usa lock do PostgreSQL e executa cada arquivo em transação. Elas criam usuários, sessões, pedidos, itens e tentativas de pagamento simuladas. Execute o comando a partir desta pasta com os arquivos de migration disponíveis.
+Para executar o código compilado: `npm run build` e `npm start`. Ao iniciar o backend separadamente, execute `npm run db:migrate` antes de iniciar e após receber novas migrations. O `npm run dev` na raiz do monorepo aplica as migrations automaticamente antes de iniciar as aplicações. As migrations ficam em `src/database/migrations/`; o executor registra nomes em `schema_migrations`, usa lock do PostgreSQL e executa cada arquivo em transação. Elas criam usuários, sessões, pedidos, itens e tentativas de pagamento simuladas. Execute o comando a partir desta pasta com os arquivos de migration disponíveis.
 
 ## Configuração
 
