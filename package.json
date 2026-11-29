@@ -2,8 +2,8 @@
   "name": "payflow-manga-store",
   "private": true,
   "scripts": {
-    "predev": "docker compose up -d db",
-    "dev": "concurrently -k -n API,WEB -c blue,green \"npm run dev --prefix backend\" \"npm run dev --prefix frontend",
+    "predev": "docker compose -f backend/docker-compose.yml up -d --wait db && npm run db:migrate --prefix backend",
+    "dev": "concurrently -k -n API,WEB -c blue,green \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",
     "dev:backend": "npm run dev --prefix backend",
     "dev:frontend": "npm run dev --prefix frontend"
   },

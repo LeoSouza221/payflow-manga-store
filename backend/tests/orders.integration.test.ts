@@ -103,6 +103,11 @@ describe.skipIf(process.env.DB_INTEGRATION_TEST !== '1')(
       });
       expect(created.status).toBe(201);
       const { order } = (await created.json()) as { order: { id: string } };
+      const ownerHistory = await fetch(`${baseUrl}/api/orders`, { headers });
+      expect(ownerHistory.status).toBe(200);
+      expect(await ownerHistory.json()).toMatchObject({
+        orders: [{ id: order.id, totalAmount: 14950, items: [{ mangaId, quantity: 5 }] }],
+      });
       const ownerDetail = await fetch(`${baseUrl}/api/orders/${order.id}`, { headers });
       expect(await ownerDetail.json()).toMatchObject({
         order: {
