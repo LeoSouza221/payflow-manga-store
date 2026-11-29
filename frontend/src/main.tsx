@@ -21,8 +21,7 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 60_000,
       refetchOnWindowFocus: false,
-      retry: (count, error) =>
-        !(error instanceof ApiError && error.status < 500) && count < 1,
+      retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1,
     },
     mutations: { retry: false },
   },
