@@ -2,11 +2,19 @@
 
 Backend demonstrativo de uma loja de mangás. Fundação, autenticação, catálogo, pedidos e criação de pagamentos **simulados** estão implementados. Não há cobrança real.
 
+Consulte também o [README do projeto](../README.md) e o [README do frontend](../frontend/README.md).
+
 ## Stack e requisitos
 
 - Node.js 22.18+ na série 22, série 24 ou 26+ e npm;
 - TypeScript, HTTP nativo do Node.js, PostgreSQL/`pg`, migrations SQL e Vitest;
 - Docker com Docker Compose para o banco local.
+
+## Arquitetura
+
+O backend usa HTTP nativo e está organizado em rotas, controllers, serviços e repositórios: as rotas encaminham as requisições, os controllers traduzem respostas HTTP, os serviços aplicam as regras de negócio e os repositórios acessam o PostgreSQL. As integrações com MangaDex e Juntos Se Faz ficam em `src/integrations/`; migrations, configuração, middlewares, erros e tipos têm diretórios próprios em `src/`.
+
+O backend é a fonte dos preços e totais; o cliente envia identificadores e quantidades, não valores. Os dados dos pedidos são isolados por usuário autenticado.
 
 ## Instalação e execução
 
@@ -54,6 +62,8 @@ npm run typecheck
 npm run lint
 npm run format:check
 ```
+
+`npm run test:watch` executa os testes em modo de observação; `npm run build` compila a aplicação e `npm start` executa a versão compilada.
 
 Os testes de integração PostgreSQL são opcionais e exigem um banco isolado cujo nome termine em `_test`. Para preparar `.env.test` em uma instalação nova, copie `.env.example` e ajuste `NODE_ENV=test`, `DB_NAME=payflow_manga_test`, `DB_PORT=15435`, as credenciais locais e um `JWT_SECRET` próprio. Não sobrescreva um `.env.test` existente.
 
@@ -161,4 +171,4 @@ Esta aplicação é demonstrativa, não está pronta para produção nem process
 
 ## Uso de IA
 
-O GitHub Copilot via Copilot SDK no VS Code auxiliou na estrutura, implementação, testes e documentação das etapas de fundação, autenticação, catálogo, pedidos, integração simulada e fechamento, usando o Food Project local como referência. A revisão assistida por IA identificou e corrigiu o acesso a capas fora dos snapshots. O fluxo listado acima foi exercitado por um script HTTP; testes manuais e revisão pelo responsável pelo projeto ainda estão pendentes.
+O GitHub Copilot via Copilot SDK no VS Code auxiliou em validações, testes, documentação e no desenvolvimento de integrações e adapters. O fluxo listado acima foi exercitado por um script HTTP; testes manuais e revisão pelo responsável pelo projeto ainda estão pendentes.
