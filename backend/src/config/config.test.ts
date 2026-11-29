@@ -15,6 +15,7 @@ beforeEach(() => {
   vi.stubEnv('JWT_SECRET', 'a'.repeat(32));
   vi.stubEnv('JWT_ACCESS_TOKEN_TTL', '15m');
   vi.stubEnv('REFRESH_TOKEN_TTL_DAYS', '7');
+  vi.stubEnv('PAYMENT_TEST_MODE', 'false');
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -25,6 +26,20 @@ describe('configuration', () => {
     const { config } = await import('./config.js');
     expect(config.database.password).toBe(' password ');
     expect(config.database.port).toBe(5432);
+    expect(config.paymentTestMode).toBe(false);
+  });
+
+  it('enables local payment testing only outside production', async () => {
+    vi.stubEnv('PAYMENT_TEST_MODE', 'true');
+    expect((await import('./config.js')).config.paymentTestMode).toBe(true);
+    vi.resetModules();
+    vi.stubEnv('NODE_ENV', 'production');
+    await expect(import('./config.js')).rejects.toThrow('PAYMENT_TEST_MODE');
+  });
+
+  it.each(['', 'TRUE', '1'])('rejects invalid payment test mode %j', async (value) => {
+    vi.stubEnv('PAYMENT_TEST_MODE', value);
+    await expect(import('./config.js')).rejects.toThrow('PAYMENT_TEST_MODE');
   });
 
   it.each(['', '0', '65536', '5e3', ' 5432', '-1'])(

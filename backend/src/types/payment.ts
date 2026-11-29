@@ -3,8 +3,8 @@ export interface Payment {
   orderId: string;
   amount: number;
   state: 'creating' | 'created' | 'unknown';
-  provider: 'juntos_se_faz';
-  providerStatus: 'pending' | null;
+  provider: 'juntos_se_faz' | 'local_test';
+  providerStatus: 'pending' | 'approved' | null;
   simulated: true;
   providerPaymentId: string | null;
   pixCode: string | null;
@@ -17,6 +17,7 @@ export interface PaymentRow {
   order_id: string;
   amount: string;
   state: Payment['state'];
+  provider: Payment['provider'];
   provider_payment_id: string | null;
   pix_code: string | null;
   created_at: Date;

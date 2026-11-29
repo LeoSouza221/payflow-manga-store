@@ -30,11 +30,11 @@ O cliente usa somente a API PayFlow:
 | Refresh/logout | `POST /api/auth/refresh` e `/api/auth/logout` recebem `{ refreshToken }`; refresh rotaciona os dois tokens. |
 | Perfil | `GET /api/users/me` com Bearer retorna `{ user }`. |
 | Pedidos | `POST /api/orders` recebe apenas `{ items: [{ mangaId, quantity }] }` e retorna `{ order }`; `GET /api/orders` retorna `{ orders }`; `GET /api/orders/:id` retorna `{ order }`. Valores são calculados e registrados pelo backend em centavos. |
-| PIX | `POST /api/orders/:id/payment` recebe `{}` e retorna `{ payment }`; `GET` no mesmo caminho lê a tentativa local. O estado local pode ser `creating`, `created` ou `unknown`; o status do provedor, quando presente, é `pending`. |
+| PIX | `POST /api/orders/:id/payment` recebe `{}` e retorna `{ payment }`; `GET` no mesmo caminho lê a tentativa local. O estado local pode ser `creating`, `created` ou `unknown`; o status pode ser `pending` no gateway ou `approved` no modo de teste local. |
 
-O carrinho e seus preços são estimativas locais. Na confirmação, o servidor valida os itens e calcula o total. A criação do pedido não é idempotente: se a resposta for perdida, o checkout bloqueia outra criação até que o usuário consulte o histórico e confirme que entende o risco. Um pedido criado fica associado ao navegador para retomada. O botão de gerar PIX é uma etapa separada, e uma falha deve ser conferida pela consulta da tentativa.
+O carrinho e seus preços são estimativas locais. Na confirmação, o servidor valida os itens e calcula o total. A criação do pedido não é idempotente: se a resposta for perdida, o checkout bloqueia outra criação até que o usuário consulte o histórico e confirme que entende o risco. Um pedido criado fica associado ao navegador para retomada; ao seguir novamente do carrinho para o checkout, os itens atuais são apresentados para um novo pedido. O pedido anterior continua no histórico. O botão de gerar PIX é uma etapa separada, e uma falha deve ser conferida pela consulta da tentativa.
 
-O gateway é **simulado**, depende de configuração no backend e pode retornar 503. O código PIX não é pagável; não existe confirmação automática ou webhook implementado. `created` significa apenas criação da tentativa simulada, não pagamento aprovado. Capas indisponíveis usam placeholder; o carregamento é espaçado para respeitar o limite local de consultas do backend.
+O gateway é **simulado**, depende de configuração no backend e pode retornar 503. O código PIX não é pagável; não existe confirmação automática ou webhook do provedor. Com `PAYMENT_TEST_MODE=true` no backend, o pedido é aprovado localmente sem chamar o gateway ou realizar cobrança; consulte o README do backend para configurar e aplicar as migrations. Capas indisponíveis usam placeholder; o carregamento é espaçado para respeitar o limite local de consultas do backend.
 
 ## Sessão e segurança
 

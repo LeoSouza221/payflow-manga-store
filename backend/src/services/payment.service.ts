@@ -1,3 +1,4 @@
+import { config } from '../config/config.js';
 import { OrderNotFoundError } from '../errors/order.errors.js';
 import {
   InvalidPaymentInputError,
@@ -8,6 +9,7 @@ import {
 import { isAmountSupported, juntosSeFazGateway } from '../integrations/juntos-se-faz.gateway.js';
 import { findOrders } from '../repositories/order.repository.js';
 import {
+  completeLocalTestPayment,
   completePayment,
   findPayment,
   markPaymentUnknown,
@@ -37,7 +39,7 @@ export async function createPayment(
     throw new PaymentConflictError();
   if (!isAmountSupported(order.totalAmount))
     throw new InvalidPaymentInputError('Unsupported amount');
-  if (!juntosSeFazGateway)
+  if (!config.paymentTestMode && !juntosSeFazGateway)
     throw new PaymentGatewayUnavailableError('Staging gateway not configured');
   const payment = await reservePayment(userId, orderId);
   if (!payment) {
@@ -46,6 +48,8 @@ export async function createPayment(
     throw new PaymentConflictError('Payment attempt already exists or order is not eligible');
   }
   try {
+    if (config.paymentTestMode) return await completeLocalTestPayment(payment.id);
+    if (!juntosSeFazGateway) throw new PaymentGatewayUnavailableError();
     const result = await juntosSeFazGateway.create(payment.amount, orderId);
     return await completePayment(payment.id, result);
   } catch (error) {

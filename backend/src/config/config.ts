@@ -35,6 +35,14 @@ if (!['development', 'test', 'production'].includes(nodeEnv)) {
   throw new Error('Invalid NODE_ENV');
 }
 
+const paymentTestMode = process.env.PAYMENT_TEST_MODE ?? 'false';
+if (!['true', 'false'].includes(paymentTestMode)) {
+  throw new Error('Invalid PAYMENT_TEST_MODE: expected true or false');
+}
+if (paymentTestMode === 'true' && nodeEnv === 'production') {
+  throw new Error('PAYMENT_TEST_MODE cannot be enabled in production');
+}
+
 const password = process.env.DB_PASSWORD;
 if (!password || !password.trim()) throw new Error('Missing or invalid DB_PASSWORD');
 
@@ -73,6 +81,7 @@ export const config = {
   accessTtl,
   refreshTtlDays: Number(refreshDays),
   mangaDexBaseUrl: mangaDexBaseUrl(),
+  paymentTestMode: paymentTestMode === 'true',
   juntosSeFazApiKey: process.env.JUNTOS_SE_FAZ_API_KEY?.trim() || null,
   database: {
     host: required('DB_HOST'),
