@@ -12,6 +12,9 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 const coverNamePattern = /^[a-z0-9][a-z0-9._-]{0,199}$/i;
 const priceInCents = 2990;
 const timeoutMs = 8000;
+const maxRequestsPerSecond = 4;
+const maxQueueWaitMs = 5000;
+const maxCachedCovers = 2000;
 const maxBytes = 5 * 1024 * 1024;
 const uploadsOrigin = 'https://uploads.mangadex.org';
 
@@ -95,23 +98,47 @@ function mapManga(value: unknown): { manga: Manga; coverFile: string | null } {
 export class MangaDexClient {
   private readonly recentRequests: number[] = [];
   private blockedUntil = 0;
+  private readonly coverFiles = new Map<string, string>();
 
   constructor(
     private readonly baseUrl: string,
     private readonly fetcher: typeof fetch = fetch,
   ) {}
 
-  private async request(url: URL, apiRequest: boolean): Promise<Response> {
-    if (apiRequest) {
+  private async acquireSlot(): Promise<void> {
+    const deadline = Date.now() + maxQueueWaitMs;
+    while (true) {
       const now = Date.now();
+      if (now < this.blockedUntil) {
+        throw new MangaDexUnavailableError('MangaDex request limit reached');
+      }
       while (this.recentRequests.length && this.recentRequests[0]! <= now - 1000) {
         this.recentRequests.shift();
       }
-      if (now < this.blockedUntil || this.recentRequests.length >= 4) {
+      if (this.recentRequests.length < maxRequestsPerSecond) {
+        this.recentRequests.push(now);
+        return;
+      }
+      const wait = this.recentRequests[0]! + 1000 - now;
+      if (now + wait > deadline) {
         throw new MangaDexUnavailableError('MangaDex request limit reached');
       }
-      this.recentRequests.push(now);
+      await new Promise((resolve) => setTimeout(resolve, wait + 5));
     }
+  }
+
+  private rememberCover(id: string, coverFile: string | null): void {
+    if (!coverFile) return;
+    const key = id.toLowerCase();
+    this.coverFiles.delete(key);
+    this.coverFiles.set(key, coverFile);
+    if (this.coverFiles.size > maxCachedCovers) {
+      this.coverFiles.delete(this.coverFiles.keys().next().value!);
+    }
+  }
+
+  private async request(url: URL, apiRequest: boolean): Promise<Response> {
+    if (apiRequest) await this.acquireSlot();
     try {
       const response = await this.fetcher(url, {
         headers: { 'User-Agent': userAgent, Accept: apiRequest ? 'application/json' : 'image/*' },
@@ -223,7 +250,11 @@ export class MangaDexClient {
       throw new MangaDexResponseError('Invalid MangaDex pagination');
     }
     return {
-      data: response.data.map((item: unknown) => mapManga(item).manga),
+      data: response.data.map((item: unknown) => {
+        const { manga, coverFile } = mapManga(item);
+        this.rememberCover(manga.id, coverFile);
+        return manga;
+      }),
       limit: response.limit,
       offset: response.offset,
       total: response.total,
@@ -240,6 +271,7 @@ export class MangaDexClient {
     if (result.manga.id.toLowerCase() !== id.toLowerCase()) {
       throw new MangaDexResponseError('MangaDex returned an unexpected ID');
     }
+    this.rememberCover(result.manga.id, result.coverFile);
     return result;
   }
 
@@ -278,7 +310,7 @@ export class MangaDexClient {
   }
 
   async cover(id: string): Promise<MangaCover> {
-    const { coverFile } = await this.details(id);
+    const coverFile = this.coverFiles.get(id.toLowerCase()) ?? (await this.details(id)).coverFile;
     if (!coverFile) throw new MangaNotFoundError('Manga cover not found');
     return this.coverVersion(id, coverFile);
   }

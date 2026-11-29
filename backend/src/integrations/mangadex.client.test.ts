@@ -270,9 +270,19 @@ describe('MangaDex client', () => {
       fetcher.mockResolvedValueOnce(new Response(JSON.stringify(page)));
       await client.list({ limit: 10, offset: 0 });
     }
-    await expect(client.list({ limit: 10, offset: 0 })).rejects.toBeInstanceOf(
-      MangaDexUnavailableError,
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify(page)));
+    await expect(client.list({ limit: 10, offset: 0 })).resolves.toBeDefined();
+    expect(fetcher).toHaveBeenCalledTimes(5);
+  });
+
+  it('reuses the cover filename seen in a listing without another API call', async () => {
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify(page)));
+    const { data } = await client.list({ limit: 10, offset: 0 });
+    if (!data[0]?.coverUrl) return;
+    fetcher.mockResolvedValueOnce(
+      new Response('img', { headers: { 'content-type': 'image/png' } }),
     );
-    expect(fetcher).toHaveBeenCalledTimes(4);
+    await client.cover(data[0].id);
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
