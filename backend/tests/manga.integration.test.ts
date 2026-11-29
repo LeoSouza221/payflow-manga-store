@@ -69,9 +69,6 @@ describe('public catalog HTTP integration', () => {
     expect(detail.status).toBe(200);
     expect(await detail.json()).toMatchObject({ manga: { id, title: 'Example' } });
     externalFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ result: 'ok', data: manga })),
-    );
-    externalFetch.mockResolvedValueOnce(
       new Response(Buffer.from('image bytes'), { headers: { 'Content-Type': 'image/png' } }),
     );
     const cover = await realFetch(`${baseUrl}/api/mangas/${id}/cover`);
