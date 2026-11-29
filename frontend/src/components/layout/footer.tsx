@@ -28,12 +28,13 @@ export function Footer() {
             >
               MangaDex
             </a>
-            . Projeto educativo, sem vendas reais.
+            .
           </p>
         </div>
-        <div className="flex gap-4">
+        <div className="flex gap-4 items-center">
           {github && (
             <a
+              className="hover:text-primary"
               href={github}
               target="_blank"
               rel="noopener noreferrer"
@@ -44,6 +45,7 @@ export function Footer() {
           )}
           {linkedin && (
             <a
+              className="hover:text-primary"
               href={linkedin}
               target="_blank"
               rel="noopener noreferrer"

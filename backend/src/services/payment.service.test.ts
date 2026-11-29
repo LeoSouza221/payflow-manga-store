@@ -8,9 +8,11 @@ import {
   PaymentNotFoundError,
 } from '../errors/payment.errors.js';
 import { isAmountSupported, juntosSeFazGateway } from '../integrations/juntos-se-faz.gateway.js';
+import { config } from '../config/config.js';
 import { findOrders } from '../repositories/order.repository.js';
 import {
   completePayment,
+  completeLocalTestPayment,
   findPayment,
   markPaymentUnknown,
   reservePayment,
@@ -35,6 +37,7 @@ vi.mock('../repositories/payment.repository.js', () => ({
   reservePayment: vi.fn(),
   findPayment: vi.fn(),
   completePayment: vi.fn(),
+  completeLocalTestPayment: vi.fn(),
   markPaymentUnknown: vi.fn(),
 }));
 const order: Order = {
@@ -65,6 +68,7 @@ const result = { providerPaymentId: 'payments_id', pixCode: 'simulated' };
 beforeEach(() => {
   vi.resetAllMocks();
   gatewayConfig.enabled = true;
+  config.paymentTestMode = false;
   vi.mocked(findOrders).mockResolvedValue([order]);
   vi.mocked(isAmountSupported).mockReturnValue(true);
   vi.mocked(findPayment).mockResolvedValue(null);
@@ -80,6 +84,22 @@ describe('payment service', () => {
     expect(reservePayment).toHaveBeenCalledWith('user', 'order');
     expect(juntosSeFazGateway!.create).toHaveBeenCalledWith(2990, 'order');
     expect(completePayment).toHaveBeenCalledWith('payment', result);
+  });
+
+  it('completes local test payments without a configured gateway', async () => {
+    config.paymentTestMode = true;
+    gatewayConfig.enabled = false;
+    const approved: Payment = {
+      ...payment,
+      state: 'created',
+      provider: 'local_test',
+      providerStatus: 'approved',
+    };
+    vi.mocked(completeLocalTestPayment).mockResolvedValueOnce(approved);
+    await expect(createPayment('user', 'order', {})).resolves.toEqual(approved);
+    expect(completeLocalTestPayment).toHaveBeenCalledWith('payment');
+    expect(gateway.create).not.toHaveBeenCalled();
+    expect(completePayment).not.toHaveBeenCalled();
   });
 
   it.each([null, [], { amount: 1 }, { status: 'approved' }])(

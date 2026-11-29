@@ -31,17 +31,18 @@ Para executar o código compilado: `npm run build` e `npm start`. Ao iniciar o b
 
 ## Configuração
 
-| Variável                                                  | Descrição                                                   |
-| --------------------------------------------------------- | ----------------------------------------------------------- |
-| `NODE_ENV`                                                | `development`, `test` ou `production`; padrão `development` |
-| `PORT`                                                    | Porta HTTP, padrão `3000`                                   |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Conexão PostgreSQL; todos obrigatórios                      |
-| `FRONTEND_ORIGIN`                                         | Origem HTTP(S) permitida pelo CORS, sem caminho             |
-| `JWT_SECRET`                                              | Segredo obrigatório, mínimo de 32 bytes                     |
-| `JWT_ACCESS_TOKEN_TTL`                                    | Validade do access token: `1m` a `60m`; padrão `15m`        |
-| `REFRESH_TOKEN_TTL_DAYS`                                  | Validade da sessão: 1 a 90 dias; padrão 7                   |
-| `MANGADEX_API_BASE_URL`                                   | Origem HTTPS da API; padrão `https://api.mangadex.org`      |
-| `JUNTOS_SE_FAZ_API_KEY`                                   | Token de staging opcional; necessário para criar simulação  |
+| Variável                                                  | Descrição                                                                     |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `NODE_ENV`                                                | `development`, `test` ou `production`; padrão `development`                   |
+| `PORT`                                                    | Porta HTTP, padrão `3000`                                                     |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Conexão PostgreSQL; todos obrigatórios                                        |
+| `FRONTEND_ORIGIN`                                         | Origem HTTP(S) permitida pelo CORS, sem caminho                               |
+| `JWT_SECRET`                                              | Segredo obrigatório, mínimo de 32 bytes                                       |
+| `JWT_ACCESS_TOKEN_TTL`                                    | Validade do access token: `1m` a `60m`; padrão `15m`                          |
+| `REFRESH_TOKEN_TTL_DAYS`                                  | Validade da sessão: 1 a 90 dias; padrão 7                                     |
+| `MANGADEX_API_BASE_URL`                                   | Origem HTTPS da API; padrão `https://api.mangadex.org`                        |
+| `JUNTOS_SE_FAZ_API_KEY`                                   | Token de staging opcional para usar o gateway                                 |
+| `PAYMENT_TEST_MODE`                                       | `true` para aprovação local sem gateway; padrão `false`; proibido em produção |
 
 O Compose usa `DB_NAME`, `DB_USER`, `DB_PASSWORD` e `DB_PORT` do `.env`. Alterar credenciais depois da criação do volume não altera automaticamente o usuário ou banco já existentes.
 
@@ -133,9 +134,11 @@ Erros de corpo ou valor inválido retornam `400`, sessão inválida `401`, pedid
 
 ## Pagamento simulado: Juntos Se Faz
 
-A [documentação oficial](https://www.juntosefaz.com.br/gateway/docs) descreve um **staging sem persistência**: a criação retorna uma resposta fictícia e `GET /payments/:id` não consulta o pagamento criado. Mesmo o recurso `/webhooks` da documentação é simulado e não grava dados; não foi encontrado contrato de entrega nem validação de assinatura. Por isso, não implementamos webhook ou confirmação automática e não alteramos o pedido para `paid`. O Pix retornado é demonstrativo e **não pode ser pago**. Este código não é adequado para transações reais.
+A [documentação oficial](https://www.juntosefaz.com.br/gateway/docs) descreve um **staging sem persistência**: a criação retorna uma resposta fictícia e `GET /payments/:id` não consulta o pagamento criado. Mesmo o recurso `/webhooks` da documentação é simulado e não grava dados; não foi encontrado contrato de entrega nem validação de assinatura. Por isso, no modo do gateway não implementamos webhook ou confirmação automática e não alteramos o pedido para `paid`. O Pix retornado é demonstrativo e **não pode ser pago**. Este código não é adequado para transações reais.
 
-Para experimentar, crie e ative uma conta de staging no site do provedor. Configure o token obtido **apenas localmente** no `.env`, em `JUNTOS_SE_FAZ_API_KEY`, sem enviá-lo por chat ou commitá-lo. Se não houver token, a criação retorna `503`; a aplicação continua disponível para as demais rotas. A criação pelo gateway fica desativada em `NODE_ENV=production`. Após atualizar o projeto, execute `npm run db:migrate` e reinicie o servidor.
+Para testar sem credenciais, defina `PAYMENT_TEST_MODE=true` no `backend/.env`, execute `npm run db:migrate` e reinicie o backend. A criação do pagamento não acessa o gateway: grava uma aprovação local (`provider: "local_test"`, `providerStatus: "approved"`, `simulated: true` e `pixCode: null`) e altera o pedido para `paid` na mesma transação. Não há cobrança real nem Pix pagável. O modo é proibido em `NODE_ENV=production` e tem prioridade sobre o token, caso configurado.
+
+Com `PAYMENT_TEST_MODE=false` ou ausente, crie e ative uma conta de staging no site do provedor e configure o token **apenas localmente** no `.env`, em `JUNTOS_SE_FAZ_API_KEY`, sem enviá-lo por chat ou commitá-lo. Se não houver token, a criação retorna `503`; a aplicação continua disponível para as demais rotas. A criação pelo gateway fica desativada em `NODE_ENV=production`. Após atualizar o projeto, execute `npm run db:migrate` e reinicie o servidor.
 
 As rotas exigem access token e pertencimento do pedido:
 
@@ -144,7 +147,7 @@ As rotas exigem access token e pertencimento do pedido:
 
 O adapter chama `POST https://www.juntosefaz.com.br/gateway/api/v1/payments` com `Authorization: Bearer`, `amount` em reais, `currency: "BRL"`, `reference` com o ID do pedido e `method: "pix"`. O servidor guarda valores em centavos e verifica se o número JSON aceito pelo gateway representa exatamente esses centavos. A resposta precisa confirmar ID, referência, valor, moeda, método, `status: "pending"`, `environment: "staging"`, `simulated: true` e código Pix fictício; o adapter não aceita respostas inconsistentes. Há timeout de 8 segundos, limite de 32 KiB para a resposta e nenhuma tentativa automática.
 
-No registro local, `state: "created"` significa somente que a criação **simulada** retornou dados válidos; `providerStatus: "pending"` é o status dessa resposta, não a confirmação de pagamento. Uma repetição após sucesso retorna o mesmo registro, sem chamar o gateway novamente. Durante a chamada, o estado é `creating`; em caso de falha incerta, é `unknown`. Ambos bloqueiam novas tentativas com `409`, inclusive após uma interrupção do processo, pois o staging não permite reconciliar com confiança. Uma falha deve ser analisada antes de qualquer intervenção manual. O POST tem rate limit local por IP, assim como a autenticação.
+No modo do gateway, `state: "created"` significa somente que a criação **simulada** retornou dados válidos; `providerStatus: "pending"` é o status dessa resposta, não a confirmação de pagamento. No modo local, `providerStatus: "approved"` identifica somente a aprovação fictícia. Uma repetição após sucesso retorna o mesmo registro, sem chamar o gateway novamente. Durante o processamento, o estado é `creating`; em caso de falha incerta, é `unknown`. Ambos bloqueiam novas tentativas com `409`, inclusive após uma interrupção do processo. Uma falha deve ser analisada antes de qualquer intervenção manual. O POST tem rate limit local por IP, assim como a autenticação.
 
 Erros de entrada retornam `400`, sessão inválida `401`, pedido ou tentativa de outro usuário/inexistente `404`, conflito de tentativa `409`, corpo excedido `413`, tipo de conteúdo inválido `415`, resposta externa inválida `502`, gateway indisponível ou não configurado `503` e timeout `504`.
 

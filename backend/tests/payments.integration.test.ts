@@ -143,6 +143,66 @@ describe.skipIf(process.env.DB_INTEGRATION_TEST !== '1')(
       expect(create).toHaveBeenCalledOnce();
     });
 
+    it('approves a local test payment atomically without calling the gateway', async () => {
+      const { config } = await import('../src/config/config.js');
+      const previous = config.paymentTestMode;
+      config.paymentTestMode = true;
+      create.mockClear();
+      try {
+        const id = await order();
+        const path = `${baseUrl}/api/orders/${id}/payment`;
+        const request = () =>
+          fetch(path, { method: 'POST', headers: headers(ownerToken), body: '{}' });
+        expect(
+          (await fetch(path, { method: 'POST', headers: headers(otherToken), body: '{}' })).status,
+        ).toBe(404);
+        const first = await request();
+        expect(first.status).toBe(200);
+        const body = await first.json();
+        expect(body).toMatchObject({
+          payment: {
+            state: 'created',
+            provider: 'local_test',
+            providerStatus: 'approved',
+            simulated: true,
+            amount: 2990,
+            pixCode: null,
+          },
+        });
+        expect((await request()).status).toBe(200);
+        expect(await (await fetch(path, { headers: headers(ownerToken) })).json()).toEqual(body);
+        expect(create).not.toHaveBeenCalled();
+        const result = await pool.query<{ status: string; provider: string }>(
+          'SELECT orders.status, payments.provider FROM orders JOIN payments ON payments.order_id = orders.id WHERE orders.id = $1',
+          [id],
+        );
+        expect(result.rows[0]).toEqual({ status: 'paid', provider: 'local_test' });
+      } finally {
+        config.paymentTestMode = previous;
+      }
+    });
+
+    it('does not approve a local payment if the order becomes ineligible', async () => {
+      const { reservePayment, completeLocalTestPayment } =
+        await import('../src/repositories/payment.repository.js');
+      const id = await order();
+      const payment = await reservePayment(userId, id);
+      if (!payment) throw new Error('Could not reserve payment');
+      await pool.query("UPDATE orders SET status = 'cancelled' WHERE id = $1", [id]);
+      await expect(completeLocalTestPayment(payment.id)).rejects.toThrow(
+        'Order could not be marked as paid',
+      );
+      const result = await pool.query<{ status: string; state: string; provider: string }>(
+        'SELECT orders.status, payments.state, payments.provider FROM orders JOIN payments ON payments.order_id = orders.id WHERE orders.id = $1',
+        [id],
+      );
+      expect(result.rows[0]).toEqual({
+        status: 'cancelled',
+        state: 'creating',
+        provider: 'juntos_se_faz',
+      });
+    });
+
     it('serializes concurrent attempts for the same order', async () => {
       const id = await order();
       create.mockReset();

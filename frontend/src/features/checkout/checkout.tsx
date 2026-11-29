@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, HomeLink } from "@/components/shared";
 import { ApiError, authenticatedRequest, errorMessage } from "@/lib/api";
@@ -38,8 +38,14 @@ export function CheckoutPage() {
   const { user } = useAuth();
   const { items, consume } = useCart();
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const navigate = useNavigate();
   const userId = user?.id ?? "";
-  const [record, setRecord] = useState<CheckoutRecord | null>(() => readRecord(userId));
+  const [startNew] = useState(() => new URLSearchParams(location.search).get("new") === "1");
+  const [previousRecord] = useState(() => readRecord(userId));
+  const [record, setRecord] = useState<CheckoutRecord | null>(() =>
+    startNew && previousRecord?.state === "created" ? null : previousRecord,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
@@ -69,8 +75,15 @@ export function CheckoutPage() {
     try {
       await navigator.locks.request(`payflow-checkout-${userId}`, async () => {
         const existing = readRecord(userId);
-        if (existing) {
+        const isPreviousOrder =
+          startNew &&
+          previousRecord?.state === "created" &&
+          existing?.state === "created" &&
+          previousRecord.orderId === existing.orderId;
+        if (existing && !isPreviousOrder) {
           setRecord(existing);
+          setError("O estado do checkout mudou em outra aba. Revise-o antes de continuar.");
+          if (startNew) navigate("/checkout", { replace: true });
           return;
         }
         saveRecord(userId, { state: "submitting" });
@@ -100,6 +113,7 @@ export function CheckoutPage() {
         };
         saveRecord(userId, created);
         setRecord(created);
+        if (startNew) navigate("/checkout", { replace: true });
         consume(snapshot);
         queryClient.setQueryData(["order", userId, response.order.id], response);
         await queryClient.invalidateQueries({ queryKey: ["orders"] });
@@ -125,10 +139,22 @@ export function CheckoutPage() {
           },
         );
         queryClient.setQueryData(["payment", userId, orderId], result);
+        if (result.payment.providerStatus === "approved") {
+          await Promise.all([
+            queryClient.invalidateQueries({
+              queryKey: ["order", userId, orderId],
+            }),
+            queryClient.invalidateQueries({ queryKey: ["orders", userId] }),
+          ]);
+        }
       });
     } catch (caught) {
       setError(`${errorMessage(caught)} Consulte o estado da tentativa antes de prosseguir.`);
       await payment.refetch();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["order", userId, orderId] }),
+        queryClient.invalidateQueries({ queryKey: ["orders", userId] }),
+      ]);
     } finally {
       setBusy(false);
     }
@@ -215,7 +241,9 @@ export function CheckoutPage() {
                 Status:{" "}
                 {order.data.order.status === "pending_payment"
                   ? "Aguardando pagamento"
-                  : order.data.order.status}
+                  : order.data.order.status === "paid"
+                    ? "Pago"
+                    : order.data.order.status}
               </p>
               <p>
                 Total validado: <strong>{money(order.data.order.totalAmount)}</strong>
@@ -242,8 +270,8 @@ export function CheckoutPage() {
             <div className="space-y-3 rounded-xl border border-border bg-card p-6">
               <h2 className="font-semibold">PIX demonstrativo</h2>
               <p className="text-sm text-muted">
-                A criação do pedido não inicia o pagamento. O provedor precisa estar configurado no
-                backend.
+                A criação do pedido não inicia o pagamento. Configure o gateway ou o modo de teste
+                no backend.
               </p>
               <Button
                 disabled={busy || order.isError}
@@ -266,7 +294,12 @@ export function CheckoutPage() {
                       ? "Em processamento"
                       : "Resultado desconhecido — necessita análise"}
                 </p>
-                {payment.data.payment.providerStatus && <p>Status do provedor: pendente</p>}
+                {payment.data.payment.providerStatus === "pending" && (
+                  <p>Status do provedor: pendente</p>
+                )}
+                {payment.data.payment.providerStatus === "approved" && (
+                  <p>Pagamento aprovado em modo de teste — nenhuma cobrança real foi feita.</p>
+                )}
                 {payment.data.payment.pixCode && (
                   <div>
                     <p className="mb-2 text-sm text-muted">Código PIX fictício (não pagável)</p>
@@ -275,10 +308,12 @@ export function CheckoutPage() {
                     </code>
                   </div>
                 )}
-                <p className="text-sm text-muted">
-                  A consulta retorna apenas o registro local; não há confirmação automática do
-                  provedor.
-                </p>
+                {payment.data.payment.providerStatus !== "approved" && (
+                  <p className="text-sm text-muted">
+                    A consulta retorna apenas o registro local; não há confirmação automática do
+                    provedor.
+                  </p>
+                )}
                 <Button
                   variant="outline"
                   onClick={() => {

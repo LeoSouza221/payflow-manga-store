@@ -65,7 +65,7 @@ export function CartPage() {
               O backend valida disponibilidade e preços ao criar o pedido.
             </p>
             <Button asChild className="w-full">
-              <Link to="/checkout">Seguir para checkout</Link>
+              <Link to="/checkout?new=1">Seguir para checkout</Link>
             </Button>
           </aside>
         </div>

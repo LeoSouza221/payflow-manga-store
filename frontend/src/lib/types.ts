@@ -54,7 +54,7 @@ export interface Payment {
   orderId: string;
   amount: number;
   state: "creating" | "created" | "unknown";
-  providerStatus: "pending" | null;
+  providerStatus: "pending" | "approved" | null;
   simulated: true;
   pixCode: string | null;
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { pool } from '../database/pool.js';
 import type { GatewayPayment, Payment, PaymentRow } from '../types/payment.js';
 
@@ -7,14 +8,44 @@ function mapPayment(row: PaymentRow): Payment {
     orderId: row.order_id,
     amount: Number(row.amount),
     state: row.state,
-    provider: 'juntos_se_faz',
-    providerStatus: row.state === 'created' ? 'pending' : null,
+    provider: row.provider,
+    providerStatus:
+      row.state === 'created' ? (row.provider === 'local_test' ? 'approved' : 'pending') : null,
     simulated: true,
     providerPaymentId: row.provider_payment_id,
     pixCode: row.pix_code,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+export async function completeLocalTestPayment(id: string): Promise<Payment> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const order = await client.query(
+      `UPDATE orders SET status = 'paid', updated_at = NOW()
+       WHERE status = 'pending_payment'
+         AND id = (SELECT order_id FROM payments WHERE id = $1 AND state = 'creating')
+       RETURNING id`,
+      [id],
+    );
+    if (order.rowCount !== 1) throw new Error('Order could not be marked as paid');
+    const payment = await client.query<PaymentRow>(
+      `UPDATE payments SET state = 'created', provider = 'local_test',
+       provider_payment_id = $2, updated_at = NOW()
+       WHERE id = $1 AND state = 'creating' RETURNING *`,
+      [id, `local_test_${randomUUID()}`],
+    );
+    if (!payment.rows[0]) throw new Error('Payment could not be completed');
+    await client.query('COMMIT');
+    return mapPayment(payment.rows[0]);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function reservePayment(userId: string, orderId: string): Promise<Payment | null> {

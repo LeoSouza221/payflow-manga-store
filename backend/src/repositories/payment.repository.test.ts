@@ -1,24 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   completePayment,
+  completeLocalTestPayment,
   findPayment,
   markPaymentUnknown,
   reservePayment,
 } from './payment.repository.js';
 
-const { query } = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('../database/pool.js', () => ({ pool: { query } }));
+const { query, connect, client } = vi.hoisted(() => ({
+  query: vi.fn(),
+  connect: vi.fn(),
+  client: { query: vi.fn(), release: vi.fn() },
+}));
+vi.mock('../database/pool.js', () => ({ pool: { query, connect } }));
 const row = {
   id: 'payment',
   order_id: 'order',
   amount: '2990',
   state: 'creating',
+  provider: 'juntos_se_faz',
   provider_payment_id: null,
   pix_code: null,
   created_at: new Date(),
   updated_at: new Date(),
 };
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  connect.mockResolvedValue(client);
+});
 
 describe('payment repository', () => {
   it('reserves an attempt from the authenticated user order', async () => {
@@ -57,5 +66,17 @@ describe('payment repository', () => {
     query.mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 0 });
     await expect(markPaymentUnknown('payment')).resolves.toBeUndefined();
     await expect(markPaymentUnknown('payment')).rejects.toThrow();
+  });
+  it('rolls back the order update when the local payment cannot be completed', async () => {
+    client.query
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({});
+    await expect(completeLocalTestPayment('payment')).rejects.toThrow(
+      'Payment could not be completed',
+    );
+    expect(client.query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(client.release).toHaveBeenCalledOnce();
   });
 });
